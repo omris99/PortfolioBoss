@@ -7,11 +7,14 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
+import portfolioboss.db.recommendationlists.ListedStockEntity;
+import portfolioboss.db.recommendationlists.ListedStockRepository;
 import portfolioboss.db.recommendationlists.StockListsDownloadEntity;
 import portfolioboss.db.recommendationlists.StockListsDownloadRepository;
 import portfolioboss.exceptions.FinvizUnavailableException;
@@ -31,6 +34,7 @@ import portfolioboss.sources.CompanyFacts;
 import portfolioboss.sources.EarningsDate;
 import portfolioboss.sources.finnhub.FinnhubClient;
 import portfolioboss.sources.finnhub.FinnhubCompanyFigures;
+import portfolioboss.sources.finnhub.NextEarningsDateFromFinnhub;
 import portfolioboss.sources.finviz.FinvizClient;
 import portfolioboss.sources.finviz.FinvizCompanyFigures;
 import portfolioboss.sources.finviz.FinvizScreen;
@@ -73,7 +77,8 @@ import static org.mockito.Mockito.verify;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
 @Import({SyncService.class, PortfolioSyncService.class, FinvizCompanyFigures.class, FinnhubCompanyFigures.class,
-        RecommendationListsDownloadService.class})
+        NextEarningsDateFromFinnhub.class, RecommendationListsDownloadService.class,
+        SyncServiceTest.ContractsWhenTheSyncIsAnnounced.class})
 @RecordApplicationEvents
 class SyncServiceTest {
 
@@ -144,6 +149,35 @@ class SyncServiceTest {
     @Autowired
     private ApplicationEvents applicationEvents;
 
+    @Autowired
+    private ContractsWhenTheSyncIsAnnounced contractsWhenTheSyncIsAnnounced;
+
+    /**
+     * Listens for the sync's announcement, as the alerts do, and notes which of the lists' stocks have their IB contract
+     * at that moment — what the alerts' check sees.
+     */
+    static class ContractsWhenTheSyncIsAnnounced {
+
+        private final ListedStockRepository listedStockRepository;
+        private List<String> symbolsWithAContract = List.of();
+
+        ContractsWhenTheSyncIsAnnounced(ListedStockRepository listedStockRepository) {
+            this.listedStockRepository = listedStockRepository;
+        }
+
+        @EventListener
+        void noteTheStocksWithAContract(PortfolioSyncedEvent event) {
+            symbolsWithAContract = listedStockRepository.findAll().stream()
+                    .filter(listedStock -> listedStock.conId() != null)
+                    .map(ListedStockEntity::symbol)
+                    .toList();
+        }
+
+        List<String> symbolsWithAContract() {
+            return symbolsWithAContract;
+        }
+    }
+
     @Test
     void syncNowStoresTheHoldingsWithFinnhubsAnswerAndSaysWhen() throws InterruptedException {
         given(twsReader.readPortfolioUnlessBusy(anyBoolean(), any(), any())).willReturn(readingOfTwoHoldings());
@@ -173,19 +207,25 @@ class SyncServiceTest {
 
     /**
      * RECOMMENDATIONS_FINVIZ_TODO.md, decision 9: with its token Finviz is asked first, about the holdings in dollars in
-     * one request, and Finnhub only about what Finviz didn't answer — here nothing.
+     * one request, and Finnhub about the figures only of what Finviz didn't answer — here nothing. The next report is
+     * Finnhub's all the same (session 0): Finviz's screen says 20.11, its latest report; Finnhub's calendar 3.12.
      */
     @Test
-    void withFinvizsTokenFinvizAnswersFirstAndFinnhubIsNotAsked() throws InterruptedException {
+    void withFinvizsTokenFinvizGivesTheFiguresAndFinnhubOnlyTheNextReport() throws InterruptedException {
         given(twsReader.readPortfolioUnlessBusy(anyBoolean(), any(), any())).willReturn(readingOfTwoHoldings());
         given(finvizClient.hasToken()).willReturn(true);
         given(finvizClient.screenAsCsv(eq(""), isNull(), eq(List.of("ABCD")))).willReturn(FINVIZ_SCREEN_OF_ABCD);
         given(finnhubClient.hasApiKey()).willReturn(true);
+        given(finnhubClient.getNextEarningsDate(eq("ABCD"), any()))
+                .willReturn(new EarningsDate(LocalDate.of(2026, 12, 3), "amc"));
 
         syncService.syncNow();
 
-        assertThat(jdbc.queryForObject("select company_figures->>'answeredBy' from stock where con_id = "
-                + DOLLAR_HOLDING_CON_ID, String.class)).isEqualTo("Finviz");
+        assertThat(jdbc.queryForMap("select company_figures->>'answeredBy' as answered_by, "
+                        + "company_figures->'nextEarningsDate'->>'date' as next_report from stock where con_id = "
+                        + DOLLAR_HOLDING_CON_ID))
+                .containsEntry("answered_by", "Finviz")
+                .containsEntry("next_report", "2026-12-03");
         verify(finnhubClient, never()).stockOrNullOnFailure(anyString(), any());
     }
 
@@ -226,7 +266,8 @@ class SyncServiceTest {
     @Test
     void withoutFinvizTheStoredListsStillHaveTheirClosesRead() throws InterruptedException {
         stockListsDownloadRepository.save(new StockListsDownloadEntity("Finviz", SYNCED_AT.minusSeconds(86_400),
-                Map.of(RecommendationList.VALUE, List.of(screenedStockOf("MRWS"))), Map.of("MRWS", 7002)));
+                Map.of(RecommendationList.VALUE, List.of(screenedStockOf("MRWS"))), Map.of(),
+                Map.of(RecommendationList.VALUE, 1), Map.of("MRWS", 7002)));
         given(twsReader.readPortfolioUnlessBusy(anyBoolean(), any(), any())).willReturn(readingOfTwoHoldings());
 
         syncService.syncNow();
@@ -291,6 +332,34 @@ class SyncServiceTest {
         syncService.syncAtStartup();
 
         assertThat(applicationEvents.stream(PortfolioSyncedEvent.class)).hasSize(2);
+    }
+
+    /**
+     * RECOMMENDATIONS_FINVIZ_TODO.md, session 3ב: the sync is announced after the contracts found for the lists' stocks
+     * are stored, so that a stock that became a recommendation in this sync's download has its alert in this very sync.
+     */
+    @Test
+    void syncNowIsAnnouncedOnceTheListsStocksHaveTheirContracts() throws InterruptedException {
+        given(finvizScreens.isConnected()).willReturn(true);
+        given(finvizScreens.stocksOf(eq(FinvizScreen.FAST_GROWTH), any())).willReturn(List.of(finvizStockOf("VELQ")));
+        given(twsReader.readPortfolioUnlessBusy(anyBoolean(), any(), any()))
+                .willReturn(readingOfTwoHoldingsFinding(Map.of("VELQ", 7001)));
+
+        syncService.syncNow();
+
+        assertThat(contractsWhenTheSyncIsAnnounced.symbolsWithAContract()).containsExactly("VELQ");
+    }
+
+    @Test
+    void theStartupsSyncIsAnnouncedOnceTheListsStocksHaveTheirContracts() throws InterruptedException {
+        given(finvizScreens.isConnected()).willReturn(true);
+        given(finvizScreens.stocksOf(eq(FinvizScreen.FAST_GROWTH), any())).willReturn(List.of(finvizStockOf("VELQ")));
+        given(twsReader.readPortfolio(anyBoolean(), any(), any()))
+                .willReturn(readingOfTwoHoldingsFinding(Map.of("VELQ", 7001)));
+
+        syncService.syncAtStartup();
+
+        assertThat(contractsWhenTheSyncIsAnnounced.symbolsWithAContract()).containsExactly("VELQ");
     }
 
     /** The startup's sync and Sync now alike download the Flex reports not stored yet, up to the sync's day. */

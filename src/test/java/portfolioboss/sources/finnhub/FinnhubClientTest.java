@@ -86,6 +86,17 @@ class FinnhubClientTest {
                 new CompanyFacts(14.24, 27.62, 0.7844, 38.8212), "Finnhub"));
     }
 
+    /** The next report alone, for a stock another source gave the figures of: the calendar only, one call. */
+    @Test
+    void theNextEarningsDateAloneIsOneCallToTheCalendar() {
+        expectEarningsCalendar("AAPL", APPLE_EARNINGS_CALENDAR);
+
+        EarningsDate nextEarningsDate = finnhubClient.getNextEarningsDate("AAPL", TODAY);
+
+        fakeFinnhub.verify();
+        assertThat(nextEarningsDate).isEqualTo(new EarningsDate(LocalDate.of(2026, 11, 2), "amc"));
+    }
+
     @Test
     void anHourNotKnownYetIsNull() {
         expectEarningsCalendar("AAPL", """

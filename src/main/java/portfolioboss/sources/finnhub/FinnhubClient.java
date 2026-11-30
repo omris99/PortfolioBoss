@@ -81,7 +81,7 @@ public class FinnhubClient {
      * comes from the caller, so the answer doesn't depend on the clock.
      */
     public Stock stock(String symbol, LocalDate today) {
-        return new Stock(symbol, nextEarningsDate(symbol, today), companyFacts(symbol), SOURCE_NAME);
+        return new Stock(symbol, getNextEarningsDate(symbol, today), companyFacts(symbol), SOURCE_NAME);
     }
 
     /**
@@ -98,8 +98,13 @@ public class FinnhubClient {
         }
     }
 
-    /** The first report from {@code today} on, or {@code null} when there is none in the next four months. */
-    private EarningsDate nextEarningsDate(String symbol, LocalDate today) {
+    /**
+     * The first report from {@code today} on, or {@code null} when there is none in the next four months: one call, the
+     * earnings calendar alone — what {@link NextEarningsDateFromFinnhub} asks about a stock another source answered for.
+     *
+     * @throws RuntimeException when the call fails: no network, a refused key, a time limit passed
+     */
+    public EarningsDate getNextEarningsDate(String symbol, LocalDate today) {
         EarningsCalendarResponse response = restClient.get()
                 .uri(EARNINGS_CALENDAR_URL, symbol, today, today.plus(EARNINGS_LOOKAHEAD))
                 .header(KEY_HEADER, finnhubApiKey)

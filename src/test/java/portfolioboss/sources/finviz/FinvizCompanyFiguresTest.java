@@ -2,7 +2,6 @@ package portfolioboss.sources.finviz;
 
 import org.junit.jupiter.api.Test;
 import portfolioboss.sources.CompanyFacts;
-import portfolioboss.sources.EarningsDate;
 import portfolioboss.sources.Stock;
 
 import java.time.LocalDate;
@@ -23,7 +22,8 @@ import static org.mockito.Mockito.verify;
  * Finviz as the first source of the company figures (RECOMMENDATIONS_FINVIZ_TODO.md, decision 9), with
  * {@link FinvizClient} a stand-in that answers made-up screens: one request for every holding, IB's symbols turned into
  * Finviz's and back, the four figures out of Finviz's columns — the sales of the latest quarter against a year before
- * standing in for the revenue growth (decision 12) —, and a stock without a row left out for the next source.
+ * standing in for the revenue growth (decision 12) —, no next report — Finviz's "Earnings Date" is the latest report until
+ * it shows the next one, so the next report is Finnhub's —, and a stock without a row left out for the next source.
  */
 class FinvizCompanyFiguresTest {
 
@@ -38,8 +38,9 @@ class FinvizCompanyFiguresTest {
     private final FinvizClient finvizClient = mock(FinvizClient.class);
     private final FinvizCompanyFigures finvizCompanyFigures = new FinvizCompanyFigures(finvizClient);
 
+    /** ABCD's row has a date and BRK-B's none: neither answer has a next report. */
     @Test
-    void everyStockIsAskedForInOneRequestAndAnsweredByIbsSymbol() {
+    void everyStockIsAskedForInOneRequestAndAnsweredByIbsSymbolWithoutFinvizsEarningsDate() {
         given(finvizClient.screenAsCsv(eq(""), isNull(), eq(List.of("ABCD", "BRK-B"))))
                 .willReturn(screenOf(rowOf("ABCD", "9.40%", "15.30%", "0.42", "34.10", "11/20/2026 4:30:00 PM"),
                         rowOf("BRK-B", "-2.10%", "18.00%", "0.25", "15.20", "-")));
@@ -47,9 +48,7 @@ class FinvizCompanyFiguresTest {
         Map<String, Stock> answers = finvizCompanyFigures.answersFor(List.of("ABCD", "BRK B"), TODAY);
 
         assertThat(answers).containsExactly(
-                Map.entry("ABCD", new Stock("ABCD",
-                        new EarningsDate(LocalDate.of(2026, 11, 20), EarningsDate.AFTER_THE_MARKET_CLOSES),
-                        new CompanyFacts(9.40, 15.30, 0.42, 34.10), "Finviz")),
+                Map.entry("ABCD", new Stock("ABCD", null, new CompanyFacts(9.40, 15.30, 0.42, 34.10), "Finviz")),
                 Map.entry("BRK B", new Stock("BRK B", null, new CompanyFacts(-2.10, 18.00, 0.25, 15.20), "Finviz")));
     }
 

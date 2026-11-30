@@ -18,7 +18,8 @@ import portfolioboss.model.recommendations.ScreenedStock;
 /**
  * One row of the {@code listed_stock} table: a stock of one of the lists of a download (RECOMMENDATIONS_FINVIZ_TODO.md,
  * session 2). Written with its {@link StockListsDownloadEntity}; afterwards only its IB contract is filled in, once TWS
- * finds it. No order is stored: the app sorts each list itself, from the figures (decision 13).
+ * finds it. No order is stored: the app sorts each list itself, from the figures (decision 13) — only its first 40, and
+ * the place among its list's recommendations, picked at the download (session 3).
  *
  * <p>{@code @JdbcTypeCode(SqlTypes.JSON)} has Hibernate store {@code figures} as JSON in its {@code JSONB} column and read
  * it back into the record, as in {@code StockEntity}.
@@ -44,18 +45,26 @@ public class ListedStockEntity {
     @JdbcTypeCode(SqlTypes.JSON)
     private ScreenedStock figures;
 
+    private Integer placeAmongTheRecommendations;
+
     /** Required by JPA, which creates entities by reflection. */
     protected ListedStockEntity() {
     }
 
-    /** @param conId the IB contract of the symbol when an earlier download found it; {@code null} until TWS finds it */
+    /**
+     * @param conId                        the IB contract of the symbol when an earlier download found it; {@code null}
+     *                                     until TWS finds it
+     * @param placeAmongTheRecommendations 1, 2 or 3 when the stock is one of its list's recommendations of this download;
+     *                                     {@code null} when it isn't
+     */
     protected ListedStockEntity(StockListsDownloadEntity download, RecommendationList recommendationList,
-                                ScreenedStock figures, Integer conId) {
+                                ScreenedStock figures, Integer conId, Integer placeAmongTheRecommendations) {
         this.download = download;
         this.recommendationList = recommendationList;
         this.symbol = figures.symbol();
         this.conId = conId;
         this.figures = figures;
+        this.placeAmongTheRecommendations = placeAmongTheRecommendations;
     }
 
     public Long id() {
@@ -78,6 +87,11 @@ public class ListedStockEntity {
 
     public ScreenedStock figures() {
         return figures;
+    }
+
+    /** 1, 2 or 3 — its place among its list's recommendations of this download —; {@code null} when not recommended. */
+    public Integer placeAmongTheRecommendations() {
+        return placeAmongTheRecommendations;
     }
 
     /** TWS found the symbol's contract. */

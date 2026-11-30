@@ -7,7 +7,6 @@ import portfolioboss.api.analysis.response.StockAnalysisResponse;
 import portfolioboss.api.marketdata.response.AnalystTargetResponse;
 import portfolioboss.api.marketdata.response.CompanyInfoResponse;
 import portfolioboss.api.marketdata.response.MomentumResponse;
-import portfolioboss.api.recommendations.response.CorrelationResponse;
 import portfolioboss.api.recommendations.response.HotStockResponse;
 import portfolioboss.api.recommendations.response.LatestRecommendationResponse;
 import portfolioboss.api.recommendations.response.PickedStockResponse;
@@ -19,25 +18,17 @@ import portfolioboss.calculation.recommendations.HotStockCalculator;
 import portfolioboss.calculation.recommendations.NewsScoreCalculator;
 import portfolioboss.calculation.recommendations.RecommendationCalculator;
 import portfolioboss.calculation.recommendations.RecommendationCandidate;
-import portfolioboss.calculation.recommendations.ReturnsCorrelation;
-import portfolioboss.calculation.splits.StoredStockSplits;
 import portfolioboss.db.analysis.StockAnalysisEntity;
 import portfolioboss.db.analysis.StockAnalysisRepository;
-import portfolioboss.db.investors.InvestorRepository;
 import portfolioboss.db.marketdata.DailyCloseRepository;
-import portfolioboss.db.portfolio.AccountStateRepository;
 import portfolioboss.db.portfolio.HoldingEntity;
-import portfolioboss.db.portfolio.HoldingRepository;
 import portfolioboss.db.recommendations.InvestmentRecommendationEntity;
 import portfolioboss.db.recommendations.InvestmentRecommendationRepository;
 import portfolioboss.db.recommendations.ScanCandidateEntity;
 import portfolioboss.db.recommendations.ScanCandidateRepository;
 import portfolioboss.db.recommendations.ScanEntity;
 import portfolioboss.db.recommendations.ScanRepository;
-import portfolioboss.db.splits.StockSplitRepository;
-import portfolioboss.ib.DailyClose;
 import portfolioboss.model.analysis.AnalystConsensus;
-import portfolioboss.model.portfolio.HoldingStatus;
 import portfolioboss.model.recommendations.HotStockLabel;
 import portfolioboss.recommendations.CandidateWithItsList;
 import portfolioboss.recommendations.ScanListsService;
@@ -46,13 +37,10 @@ import portfolioboss.sources.Stock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.Comparator;
 import java.util.EnumMap;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -68,37 +56,28 @@ import java.util.stream.Collectors;
 @Service
 public class RecommendationsReadService {
 
-    /** The open holdings a stock moves with most, shown next to it. */
-    private static final int MOST_CORRELATIONS_SHOWN = 3;
-
     private final ScanRepository scanRepository;
-    private final AccountStateRepository accountStateRepository;
-    private final HoldingRepository holdingRepository;
-    private final InvestorRepository investorRepository;
+    private final OpenHoldingsBesideTheStocks openHoldingsBesideTheStocks;
     private final DailyCloseRepository dailyCloseRepository;
     private final StockAnalysisRepository stockAnalysisRepository;
     private final ScanCandidateRepository scanCandidateRepository;
     private final InvestmentRecommendationRepository investmentRecommendationRepository;
     private final ScanListsService scanListsService;
-    private final StockSplitRepository stockSplitRepository;
 
-    public RecommendationsReadService(ScanRepository scanRepository, AccountStateRepository accountStateRepository,
-                                      HoldingRepository holdingRepository, InvestorRepository investorRepository,
+    public RecommendationsReadService(ScanRepository scanRepository,
+                                      OpenHoldingsBesideTheStocks openHoldingsBesideTheStocks,
                                       DailyCloseRepository dailyCloseRepository,
                                       StockAnalysisRepository stockAnalysisRepository,
                                       ScanCandidateRepository scanCandidateRepository,
                                       InvestmentRecommendationRepository investmentRecommendationRepository,
-                                      ScanListsService scanListsService, StockSplitRepository stockSplitRepository) {
+                                      ScanListsService scanListsService) {
         this.scanRepository = scanRepository;
-        this.accountStateRepository = accountStateRepository;
-        this.holdingRepository = holdingRepository;
-        this.investorRepository = investorRepository;
+        this.openHoldingsBesideTheStocks = openHoldingsBesideTheStocks;
         this.dailyCloseRepository = dailyCloseRepository;
         this.stockAnalysisRepository = stockAnalysisRepository;
         this.scanCandidateRepository = scanCandidateRepository;
         this.investmentRecommendationRepository = investmentRecommendationRepository;
         this.scanListsService = scanListsService;
-        this.stockSplitRepository = stockSplitRepository;
     }
 
     /**
@@ -111,10 +90,10 @@ public class RecommendationsReadService {
     }
 
     private RecommendationsResponse toResponse(ScanEntity scan) {
-        List<HoldingEntity> openHoldings = openHoldings();
+        List<HoldingEntity> openHoldings = openHoldingsBesideTheStocks.openHoldings();
         DailyClosesWithSpy dailyCloses = dailyClosesWithSpyOf(scan.candidates(), openHoldings);
         Map<Integer, List<Long>> investorIdsHoldingEachHolding =
-                investorIdsHoldingEachHolding(openHoldings, investorRepository.accountOwner().id());
+                openHoldingsBesideTheStocks.investorIdsHoldingEachContract(openHoldings);
         Map<Integer, StockAnalysisEntity> latestAnalysisByConId = latestAnalysisByConIdOf(scan.candidates());
         // the day the timing note counts from: the scan's, not the clock's, so the same scan always reads the same
         LocalDate scanDate = dateOf(scan.scannedAt());
@@ -164,16 +143,6 @@ public class RecommendationsReadService {
                 .map(PickedStockResponse::new)
                 .toList();
         return new LatestRecommendationResponse(recommendation.recommendedAt(), scannedAt, picks);
-    }
-
-    /** The open holdings of the account the last sync read, with their trades — who holds what comes from them. */
-    private List<HoldingEntity> openHoldings() {
-        return accountStateRepository.findFirstByOrderByAsOfDesc()
-                .map(accountState -> holdingRepository.findByAccountOrderById(accountState.account()))
-                .orElse(List.of())
-                .stream()
-                .filter(holding -> holding.status() == HoldingStatus.OPEN)
-                .toList();
     }
 
     /** The stored closes of every scanned stock, every open holding and SPY. */
@@ -244,7 +213,7 @@ public class RecommendationsReadService {
                 hotStock.percentAboveSma50(),
                 hotStock.pulledBack(),
                 hotStock.recovering(),
-                correlationsWithHoldings(candidate, openHoldings, dailyCloses),
+                openHoldingsBesideTheStocks.correlationsWithHoldings(candidate.conId(), openHoldings, dailyCloses),
                 investorIdsHoldingEachHolding.getOrDefault(candidate.conId(), List.of()),
                 analysisResponseOf(latestAnalysis, hotStock),
                 companyInfoOf(recommendationCandidate, latestAnalysis, scanDate),
@@ -288,46 +257,5 @@ public class RecommendationsReadService {
         AnalystConsensus consensus =
                 new ConsensusCalculator(result.consensusBySource(), hotStock.momentum().lastClose()).consensus();
         return new StockAnalysisResponse(latestAnalysis, consensus, new AnalystTrendCalculator(result.recentActions()));
-    }
-
-    /** The open holdings the stock moves with most, highest first — not the stock itself when it is one of them. */
-    private List<CorrelationResponse> correlationsWithHoldings(ScanCandidateEntity candidate,
-                                                               List<HoldingEntity> openHoldings,
-                                                               DailyClosesWithSpy dailyCloses) {
-        List<DailyClose> candidateCloses = dailyCloses.closesOf(candidate.conId());
-        Comparator<CorrelationResponse> highestFirst =
-                Comparator.comparingDouble(CorrelationResponse::coefficient).reversed();
-        return openHoldings.stream()
-                .filter(holding -> holding.conId() != candidate.conId())
-                .map(holding -> correlationResponseOf(holding, new ReturnsCorrelation(candidateCloses,
-                        dailyCloses.closesOf(holding.conId()))))
-                .filter(Objects::nonNull)
-                .sorted(highestFirst)
-                .limit(MOST_CORRELATIONS_SHOWN)
-                .toList();
-    }
-
-    /** {@code null} when there is no coefficient: too few shared dates, or a price that never moved. */
-    private CorrelationResponse correlationResponseOf(HoldingEntity holding, ReturnsCorrelation correlation) {
-        Double coefficient = correlation.coefficient();
-        if (coefficient == null) {
-            return null;
-        }
-        return new CorrelationResponse(holding.id(), holding.symbol(), coefficient, correlation.movesTogether());
-    }
-
-    /**
-     * The investors who hold some of each open holding, by its contract id — from its trades after its splits, as the
-     * investors' cards count them.
-     */
-    private Map<Integer, List<Long>> investorIdsHoldingEachHolding(List<HoldingEntity> openHoldings,
-                                                                   long accountOwnerId) {
-        StoredStockSplits stockSplits = stockSplitRepository.storedStockSplits();
-        Map<Integer, List<Long>> investorIdsByConId = new HashMap<>();
-        for (HoldingEntity holding : openHoldings) {
-            Set<Long> investorIds = holding.toPositionTrades(stockSplits).partsByInvestor(accountOwnerId).keySet();
-            investorIdsByConId.put(holding.conId(), List.copyOf(investorIds));
-        }
-        return investorIdsByConId;
     }
 }

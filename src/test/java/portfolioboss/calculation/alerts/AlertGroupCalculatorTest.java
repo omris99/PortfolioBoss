@@ -10,13 +10,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 class AlertGroupCalculatorTest {
 
     @Test
-    void aStockNotHeldThatEnteredTheShortListIsInTheShortList() {
-        assertThat(new AlertGroupCalculator(AlertType.ENTERED_SHORT_LIST, false).group()).isEqualTo(AlertGroup.SHORT_LIST);
+    void aStockNotHeldThatBecameARecommendationIsInRecommendations() {
+        assertThat(new AlertGroupCalculator(AlertType.BECAME_A_RECOMMENDATION, false).group())
+                .isEqualTo(AlertGroup.RECOMMENDATIONS);
     }
 
     @Test
-    void aStockHeldThatEnteredTheShortListIsInYourHoldings() {
-        assertThat(new AlertGroupCalculator(AlertType.ENTERED_SHORT_LIST, true).group())
+    void aStockHeldThatBecameARecommendationIsInYourHoldings() {
+        assertThat(new AlertGroupCalculator(AlertType.BECAME_A_RECOMMENDATION, true).group())
                 .isEqualTo(AlertGroup.YOUR_HOLDINGS);
     }
 
@@ -24,7 +25,7 @@ class AlertGroupCalculatorTest {
     @Test
     void everyOtherKindIsInYourHoldingsHeldOrNot() {
         for (AlertType alertType : AlertType.values()) {
-            if (alertType == AlertType.ENTERED_SHORT_LIST) {
+            if (alertType == AlertType.BECAME_A_RECOMMENDATION) {
                 continue;
             }
             assertThat(new AlertGroupCalculator(alertType, false).group()).as(alertType.name())

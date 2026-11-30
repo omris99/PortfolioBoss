@@ -37,4 +37,20 @@ public interface StockAnalysisRepository extends JpaRepository<StockAnalysisEnti
             ORDER BY scan_candidate.con_id, stock_analysis.analyzed_at DESC, stock_analysis.id DESC
             """, nativeQuery = true)
     List<StockAnalysisEntity> findLatestOfEveryScannedStock(Collection<Integer> conIds);
+
+    /**
+     * The latest analysis of every one of these symbols that was analyzed as a stock of the Recommendations lists, from
+     * any download — each day's download stores its stocks as new {@code listed_stock} rows, and a stock keeps its
+     * analysis (RECOMMENDATIONS_FINVIZ_TODO.md, session 3א2). By symbol, not contract: TWS may not have found a listed
+     * stock's contract yet. {@code DISTINCT ON} as above. {@code symbols} must not be empty: PostgreSQL refuses
+     * {@code IN ()}.
+     */
+    @Query(value = """
+            SELECT DISTINCT ON (listed_stock.symbol) stock_analysis.*
+            FROM stock_analysis
+            JOIN listed_stock ON listed_stock.id = stock_analysis.listed_stock_id
+            WHERE listed_stock.symbol IN (:symbols)
+            ORDER BY listed_stock.symbol, stock_analysis.analyzed_at DESC, stock_analysis.id DESC
+            """, nativeQuery = true)
+    List<StockAnalysisEntity> findLatestOfEveryListedSymbol(Collection<String> symbols);
 }

@@ -33,7 +33,7 @@ import static org.assertj.core.api.Assertions.tuple;
 /**
  * What the bell reads ({@code GET /api/alerts}) against the real PostgreSQL test database: the alerts are stored here
  * as a check would store them — which alerts a check makes is {@code alerts.AlertServiceTest}'s. Two made-up holdings,
- * ABCD and WXYZ, and a scanned stock not held, HOTA.
+ * ABCD and WXYZ, and a stock of the Recommendations lists not held, HOTA.
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -80,10 +80,10 @@ class AlertsReadServiceTest {
                 .containsExactly(holdingIdOf(WXYZ_CON_ID), holdingIdOf(ABCD_CON_ID));
     }
 
-    /** A stock of the short list that isn't held has no drawer to open: the bell links it to the page. */
+    /** A stock of the Recommendations lists that isn't held has no drawer to open: the bell links it to the page. */
     @Test
     void aStockNotHeldHasNoHoldingId() {
-        storeAlert(AlertType.ENTERED_SHORT_LIST, HOTA_CON_ID, "HOTA", SYNCED_AT);
+        storeAlert(AlertType.BECAME_A_RECOMMENDATION, HOTA_CON_ID, "HOTA", SYNCED_AT);
 
         assertThat(alertsReadService.currentAlerts().alerts()).singleElement().satisfies(alert -> {
             assertThat(alert.symbol()).isEqualTo("HOTA");
@@ -93,15 +93,15 @@ class AlertsReadServiceTest {
 
     /**
      * The panel's two groups (the user's rule: a stock held is first of all a holding). WXYZ is sold before the alerts are
-     * read: its short-list alert is then a stock not held, while its warning stays a holding's own.
+     * read: its recommendation's alert is then a stock not held, while its warning stays a holding's own.
      */
     @Test
-    void onlyAShortListAlertOfAStockNotHeldNowIsInTheShortListGroup() {
+    void onlyARecommendationsAlertOfAStockNotHeldNowIsInTheRecommendationsGroup() {
         portfolioSyncService.sync(new PortfolioSnapshot(ACCOUNT, SYNCED_AT.plusSeconds(3600), 70_000.0, 50_000.0,
                 List.of(holdingOf("ABCD", ABCD_CON_ID))));
-        storeAlert(AlertType.ENTERED_SHORT_LIST, HOTA_CON_ID, "HOTA", SYNCED_AT);
-        storeAlert(AlertType.ENTERED_SHORT_LIST, ABCD_CON_ID, "ABCD", SYNCED_AT.plusSeconds(60));
-        storeAlert(AlertType.ENTERED_SHORT_LIST, WXYZ_CON_ID, "WXYZ", SYNCED_AT.plusSeconds(120));
+        storeAlert(AlertType.BECAME_A_RECOMMENDATION, HOTA_CON_ID, "HOTA", SYNCED_AT);
+        storeAlert(AlertType.BECAME_A_RECOMMENDATION, ABCD_CON_ID, "ABCD", SYNCED_AT.plusSeconds(60));
+        storeAlert(AlertType.BECAME_A_RECOMMENDATION, WXYZ_CON_ID, "WXYZ", SYNCED_AT.plusSeconds(120));
         storeAlert(AlertType.TRADES_DONT_MATCH_IB, WXYZ_CON_ID, "WXYZ", SYNCED_AT.plusSeconds(180));
 
         List<AlertResponse> alerts = alertsReadService.currentAlerts().alerts();
@@ -109,9 +109,9 @@ class AlertsReadServiceTest {
         assertThat(alerts).extracting(alert -> alert.alertType() + " " + alert.symbol(), AlertResponse::group)
                 .containsExactly(
                         tuple("TRADES_DONT_MATCH_IB WXYZ", AlertGroup.YOUR_HOLDINGS),
-                        tuple("ENTERED_SHORT_LIST WXYZ", AlertGroup.SHORT_LIST),
-                        tuple("ENTERED_SHORT_LIST ABCD", AlertGroup.YOUR_HOLDINGS),
-                        tuple("ENTERED_SHORT_LIST HOTA", AlertGroup.SHORT_LIST));
+                        tuple("BECAME_A_RECOMMENDATION WXYZ", AlertGroup.RECOMMENDATIONS),
+                        tuple("BECAME_A_RECOMMENDATION ABCD", AlertGroup.YOUR_HOLDINGS),
+                        tuple("BECAME_A_RECOMMENDATION HOTA", AlertGroup.RECOMMENDATIONS));
     }
 
     @Test

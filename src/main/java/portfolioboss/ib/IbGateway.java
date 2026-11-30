@@ -135,7 +135,10 @@ public class IbGateway {
         conIdByRequestId.forEach((requestId, conId) -> client.reqContractDetails(requestId, contractOf(conId)));
     }
 
-    /** Blocks until every contract-details request has ended, or the timeout elapses. */
+    /**
+     * Blocks until every contract-details request of the latest send has ended — the holdings' after the scan's —, or
+     * the timeout elapses.
+     */
     public boolean awaitContractDetails(long timeout, TimeUnit unit) throws InterruptedException {
         return wrapper.contractDetailsRequests().awaitAllFinished(timeout, unit);
     }
@@ -227,7 +230,7 @@ public class IbGateway {
                 null));
     }
 
-    /** Blocks until every daily-close request has ended, or the timeout elapses. */
+    /** Blocks until every daily-close request of the latest round has ended, or the timeout elapses. */
     public boolean awaitDailyCloses(long timeout, TimeUnit unit) throws InterruptedException {
         return wrapper.dailyCloseRequests().awaitAllFinished(timeout, unit);
     }

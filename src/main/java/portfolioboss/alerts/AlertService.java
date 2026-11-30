@@ -23,21 +23,20 @@ import portfolioboss.db.portfolio.AccountStateEntity;
 import portfolioboss.db.portfolio.AccountStateRepository;
 import portfolioboss.db.portfolio.HoldingEntity;
 import portfolioboss.db.portfolio.HoldingRepository;
-import portfolioboss.db.recommendations.ScanCandidateEntity;
+import portfolioboss.db.recommendationlists.ListedStockEntity;
+import portfolioboss.db.recommendationlists.StockListsDownloadRepository;
 import portfolioboss.db.splits.StockSplitRepository;
 import portfolioboss.ib.AnalystPriceTarget;
 import portfolioboss.ib.Holding;
 import portfolioboss.model.alerts.AlertType;
 import portfolioboss.model.portfolio.HoldingStatus;
-import portfolioboss.recommendations.CandidateWithItsList;
-import portfolioboss.recommendations.ScanListsService;
+import portfolioboss.model.recommendations.RecommendationList;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
@@ -47,7 +46,8 @@ import java.util.stream.Collectors;
  * The alerts (MY_HOLDINGS_TODO.md, session 5ב, decisions 14–17): the check after every sync and after the settings are
  * saved, the bell's "seen", and the settings drawer's Save — what the bell shows is {@code api.alerts.AlertsReadService}'s.
  * It reads what the screen shows — the holdings as the last sync stored them, their closes, Finnhub's answer, the Dow
- * Jones targets, the latest scan's short list — and writes only the {@code alert} and {@code alert_setting} tables.
+ * Jones targets, the latest download's recommendations — and writes only the {@code alert} and {@code alert_setting}
+ * tables.
  */
 @Service
 public class AlertService {
@@ -59,14 +59,15 @@ public class AlertService {
     private final DailyCloseRepository dailyCloseRepository;
     private final StockRepository stockRepository;
     private final AnalystPriceTargetRepository analystPriceTargetRepository;
-    private final ScanListsService scanListsService;
+    private final StockListsDownloadRepository stockListsDownloadRepository;
     private final StockSplitRepository stockSplitRepository;
 
     public AlertService(AlertRepository alertRepository, AlertSettingRepository alertSettingRepository,
                         AccountStateRepository accountStateRepository, HoldingRepository holdingRepository,
                         DailyCloseRepository dailyCloseRepository, StockRepository stockRepository,
                         AnalystPriceTargetRepository analystPriceTargetRepository,
-                        ScanListsService scanListsService, StockSplitRepository stockSplitRepository) {
+                        StockListsDownloadRepository stockListsDownloadRepository,
+                        StockSplitRepository stockSplitRepository) {
         this.alertRepository = alertRepository;
         this.alertSettingRepository = alertSettingRepository;
         this.accountStateRepository = accountStateRepository;
@@ -74,7 +75,7 @@ public class AlertService {
         this.dailyCloseRepository = dailyCloseRepository;
         this.stockRepository = stockRepository;
         this.analystPriceTargetRepository = analystPriceTargetRepository;
-        this.scanListsService = scanListsService;
+        this.stockListsDownloadRepository = stockListsDownloadRepository;
         this.stockSplitRepository = stockSplitRepository;
     }
 
@@ -91,7 +92,7 @@ public class AlertService {
         }
         AlertSettings settings = alertSettingRepository.alertSettings();
         List<AlertCondition> conditionsTrueNow = new ArrayList<>(holdingConditionsOf(latestSync, settings));
-        conditionsTrueNow.addAll(shortListConditions(settings));
+        conditionsTrueNow.addAll(recommendationConditions(settings));
 
         Map<AlertKey, AlertEntity> openAlertByKey = alertRepository.findByEndedAtIsNull().stream()
                 .filter(openAlert -> settings.isEnabled(openAlert.alertType()))
@@ -165,26 +166,37 @@ public class AlertService {
     }
 
     /**
-     * ז: every stock of the latest scan's short list. The rule is the short list itself
-     * ({@link ScanListsService#shortListOfLatestScan}), so there is nothing to compute here but the words.
+     * ז: every recommendation of the latest download, one for each list it is recommended in (RECOMMENDATIONS_FINVIZ_TODO.md,
+     * session 3ב). The rule is the recommendations themselves, picked and stored when the lists were downloaded, so there
+     * is nothing to compute here but the words. A stock whose IB contract TWS hasn't found has no alert: an alert is kept
+     * by contract — and the sync checks after storing the contracts found in the same reading, so that is only a symbol
+     * TWS couldn't find at all.
      */
-    private List<AlertCondition> shortListConditions(AlertSettings settings) {
-        if (!settings.isEnabled(AlertType.ENTERED_SHORT_LIST)) {
+    private List<AlertCondition> recommendationConditions(AlertSettings settings) {
+        if (!settings.isEnabled(AlertType.BECAME_A_RECOMMENDATION)) {
             return List.of();
         }
-        return scanListsService.shortListOfLatestScan().candidates().stream()
-                .map(this::shortListConditionOf)
-                .toList();
+        return stockListsDownloadRepository.findFirstByOrderByDownloadedAtDesc()
+                .map(latestDownload -> latestDownload.listedStocks().stream()
+                        .filter(listedStock -> listedStock.placeAmongTheRecommendations() != null)
+                        .filter(listedStock -> listedStock.conId() != null)
+                        .map(this::recommendationConditionOf)
+                        .toList())
+                .orElse(List.of());
     }
 
-    private AlertCondition shortListConditionOf(CandidateWithItsList candidateWithItsList) {
-        ScanCandidateEntity candidate = candidateWithItsList.candidate();
-        // Short enough for one line of the bell's panel (round 6's AlertsPanel); the target is the analysts' median.
-        String message = String.format(Locale.ROOT,
-                "Entered the short list: hot, target %.1f%% above the price",
-                candidateWithItsList.analystTarget().upsidePercent());
-        return new AlertCondition(new AlertKey(AlertType.ENTERED_SHORT_LIST, candidate.conId(), null),
-                candidate.symbol(), message);
+    /**
+     * The list is the subject: a stock recommended in two lists is two alerts, and one moving from #2 to #1 stays the
+     * same alert — its place is only in the words, as they were when it became a recommendation.
+     */
+    private AlertCondition recommendationConditionOf(ListedStockEntity listedStock) {
+        RecommendationList recommendationList = listedStock.recommendationList();
+        // Short enough for one line of the bell's panel (round 6's AlertsPanel).
+        String message = "Became a recommendation: " + recommendationList.inWords()
+                + ", #" + listedStock.placeAmongTheRecommendations();
+        return new AlertCondition(
+                new AlertKey(AlertType.BECAME_A_RECOMMENDATION, listedStock.conId(), recommendationList.name()),
+                listedStock.symbol(), message);
     }
 
     /** "[alerts] checked: 2 new (ABCD, WXYZ), 1 no longer true". */

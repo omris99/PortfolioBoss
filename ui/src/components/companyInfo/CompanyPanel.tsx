@@ -10,8 +10,13 @@ import { NextEarnings } from './TimingNote';
  * figure that raises one.
  */
 
+/** The source whose revenue growth is a quarter's, not 12 months' (`FinvizCompanyFigures`). */
+const FINVIZ = 'Finviz';
+
 interface CompanyFigure {
   label: string;
+  /** The label when Finviz answered, when its figure is another one: the latest quarter in place of 12 months. */
+  labelWhenFromFinviz?: string;
   /** The rule in words, under the label: "Expensive above 50". */
   rule: string;
   sign: RiskSign;
@@ -44,6 +49,7 @@ const COMPANY_FIGURES: CompanyFigure[] = [
   },
   {
     label: 'Revenue growth, 12 months',
+    labelWhenFromFinviz: 'Sales this quarter against a year ago',
     rule: 'Revenue falling below 0%',
     sign: 'REVENUE_FALLING',
     valueOf: (companyFacts) => percentOrEmpty(companyFacts.revenueGrowthPercent),
@@ -72,6 +78,7 @@ function CompanyFigures({
   finnhubHadNoFiguresHint: string;
 }) {
   const riskSigns = companyInfo.riskSigns ?? [];
+  const isFromFinviz = companyInfo.answeredBy === FINVIZ;
   return (
     <>
       <p className="mb-4 text-muted">
@@ -82,12 +89,22 @@ function CompanyFigures({
           <NextEarnings companyInfo={companyInfo} />
         </CompanyRow>
         {COMPANY_FIGURES.map((figure) => (
-          <CompanyRow key={figure.label} label={figure.label} rule={figure.rule}>
+          <CompanyRow
+            key={figure.label}
+            label={isFromFinviz ? (figure.labelWhenFromFinviz ?? figure.label) : figure.label}
+            rule={figure.rule}
+          >
             {riskSigns.includes(figure.sign) && <RiskSignTag sign={figure.sign} />}
             <span className="font-medium">{figure.valueOf(companyInfo.companyFacts)}</span>
           </CompanyRow>
         ))}
       </ul>
+      {isFromFinviz && (
+        <p className="mt-2 text-caption text-faint">
+          Finviz has no sales growth over 12 months: the latest quarter against the same quarter a year before stands in
+          for it.
+        </p>
+      )}
       {companyInfo.riskSigns === null && <p className="mt-2 text-caption text-faint">{finnhubHadNoFiguresHint}</p>}
     </>
   );

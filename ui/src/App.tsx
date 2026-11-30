@@ -25,7 +25,7 @@ function loadStatusOf(errorMessage: string | null, isLoading: boolean): LoadStat
 /**
  * Loads the portfolio once for every page, and shows the page of the address: / the Overview, /positions (with
  * /positions/12 opening holding 12's row), /averaging, /closed, /investors, /recommendations (with
- * /recommendations/40 opening a scanned stock's drawer) and /taxes. Any other address goes to the Overview.
+ * /recommendations/BRNK opening a listed stock's drawer) and /taxes. Any other address goes to the Overview.
  */
 function App() {
   const { snapshot, errorMessage, isLoading, reload } = usePortfolio();
@@ -102,7 +102,7 @@ function App() {
           {/* After the portfolio too: the page names the investors and their cash, quotes the analysis's cost and
               weighs a purchase against the holdings — all of which come with it. */}
           <Route
-            path="recommendations/:candidateId?"
+            path="recommendations/:symbol?"
             element={pageOnceLoaded((loaded) => <RecommendationsPage snapshot={loaded} />)}
           />
           {/* After the portfolio too: its sync's time loads the taxes again, since a sync downloads IB's reports and

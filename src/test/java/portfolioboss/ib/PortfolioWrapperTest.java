@@ -162,6 +162,32 @@ class PortfolioWrapperTest {
                 .containsExactlyInAnyOrder(APPLE_CON_ID, MICROSOFT_CON_ID);
     }
 
+    /**
+     * The live check of 2026-11-26: the scan's contract details were still coming in at their timeout, and their late
+     * ends ended the holdings' wait before any of the holdings' own requests had ended ("0 of 7"). A late end of the
+     * first send counts for the first send only — its answers are still kept.
+     */
+    @Test
+    void aLateEndOfTheFirstSendDoesNotEndTheSecondSendsWait() throws InterruptedException {
+        wrapper.contractDetailsRequests().expect(List.of(APPLE_CON_ID));        // the scan's, not ended at its timeout
+        wrapper.contractDetailsRequests().expect(List.of(MICROSOFT_CON_ID));    // the holdings'
+        int microsoftDetailsRequestId = APPLE_DETAILS_REQUEST_ID + 1;
+
+        wrapper.contractDetails(APPLE_DETAILS_REQUEST_ID, contractDetails(APPLE_CON_ID, "NASDAQ", "APPLE INC",
+                "Technology", "Computers"));
+        wrapper.contractDetailsEnd(APPLE_DETAILS_REQUEST_ID);
+
+        assertThat(wrapper.contractDetailsRequests().awaitAllFinished(0, TimeUnit.SECONDS)).isFalse();
+
+        wrapper.contractDetails(microsoftDetailsRequestId, contractDetails(MICROSOFT_CON_ID, "NASDAQ",
+                "MICROSOFT CORP", "Technology", "Software"));
+        wrapper.contractDetailsEnd(microsoftDetailsRequestId);
+
+        assertThat(wrapper.contractDetailsRequests().awaitAllFinished(0, TimeUnit.SECONDS)).isTrue();
+        assertThat(wrapper.contractDetailsRequests().answersOfFinishedRequests().keySet())
+                .containsExactlyInAnyOrder(APPLE_CON_ID, MICROSOFT_CON_ID);
+    }
+
     // ── contracts by symbol (the Recommendations page's lists) ──────────────────────────────────
 
     /** A stock of the lists is known by its symbol alone: its contract on a US stock exchange is kept, with its id. */
@@ -266,6 +292,28 @@ class PortfolioWrapperTest {
 
         assertThat(wrapper.dailyCloseRequests().awaitAllFinished(0, TimeUnit.SECONDS)).isFalse();
         assertThat(wrapper.dailyCloseRequests().answersOfFinishedRequests()).containsOnlyKeys(APPLE_CON_ID);
+    }
+
+    /**
+     * The closes go in rounds of up to 50, on the same batch. A round still running at its timeout ends later, during the
+     * next round's wait: that ends only its own round's request — its closes are still kept — and the next round waits
+     * for its own requests.
+     */
+    @Test
+    void aLateEndOfAnEarlierRoundDoesNotEndTheNextRoundsWait() throws InterruptedException {
+        wrapper.dailyCloseRequests().expect(List.of(APPLE_CON_ID));    // the first round, not ended at its timeout
+        wrapper.dailyCloseRequests().expect(List.of(SPY_CON_ID));      // the second round
+
+        wrapper.historicalData(APPLE_CLOSES_REQUEST_ID, bar("20261006", 335.0));
+        wrapper.historicalDataEnd(APPLE_CLOSES_REQUEST_ID, "20251006", "20261006");
+
+        assertThat(wrapper.dailyCloseRequests().awaitAllFinished(0, TimeUnit.SECONDS)).isFalse();
+
+        wrapper.historicalData(SPY_CLOSES_REQUEST_ID, bar("20261006", 671.2));
+        wrapper.historicalDataEnd(SPY_CLOSES_REQUEST_ID, "20251006", "20261006");
+
+        assertThat(wrapper.dailyCloseRequests().awaitAllFinished(0, TimeUnit.SECONDS)).isTrue();
+        assertThat(wrapper.dailyCloseRequests().answersOfFinishedRequests()).containsOnlyKeys(APPLE_CON_ID, SPY_CON_ID);
     }
 
     @Test

@@ -32,7 +32,7 @@ public class FinvizScreens {
      * @throws FinvizUnavailableException when Finviz refuses, doesn't answer, or its answer can't be read
      */
     public List<FinvizStock> stocksOf(FinvizScreen screen, LocalDate today) {
-        String csv = finvizClient.screenAsCsv(screen.filters(), screen.order(), List.of());
+        String csv = finvizClient.screenAsCsv(screen.filterCodes(), screen.order(), List.of());
         return new FinvizScreenerReader(today).stocksIn(csv);
     }
 }

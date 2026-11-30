@@ -14,6 +14,7 @@ import portfolioboss.recommendationlists.RecommendationListsDownloadService;
 import portfolioboss.sources.CompanyFiguresSource;
 import portfolioboss.sources.SourcesInOrder;
 import portfolioboss.sources.Stock;
+import portfolioboss.sources.finnhub.NextEarningsDateFromFinnhub;
 import portfolioboss.tax.CapitalGainsTaxService;
 import portfolioboss.tax.FlexDownloadService;
 import portfolioboss.tax.SettlementDayRatesService;
@@ -35,8 +36,9 @@ import java.util.Map;
  * the daily closes —, then the
  * company figures of the holdings in dollars (Finviz first, then Finnhub: RECOMMENDATIONS_FINVIZ_TODO.md, decision 9),
  * then all of it stored in one transaction
- * ({@link PortfolioSyncService}), then a {@link PortfolioSyncedEvent} for whoever reacts to a sync — the alerts —, then
- * the days of IB's Flex reports not stored yet ({@link FlexDownloadService}, CAPITAL_GAINS_TAX_TODO.md, session 1), then
+ * ({@link PortfolioSyncService}), then the contracts found for the lists' stocks, then a {@link PortfolioSyncedEvent} for
+ * whoever reacts to a sync — the alerts, which then see the lists' recommendations with their contracts
+ * (RECOMMENDATIONS_FINVIZ_TODO.md, session 3ב) —, then the days of IB's Flex reports not stored yet ({@link FlexDownloadService}, CAPITAL_GAINS_TAX_TODO.md, session 1), then
  * the splits they brought ({@link StockSplitDetectionService}, STOCK_SPLITS_TODO.md), then the Bank of Israel's dollar
  * rates of the settlement days that have none yet ({@link SettlementDayRatesService},
  * session 2), and last the capital gains tax they make, printed ({@link CapitalGainsTaxService}, session 3).
@@ -60,6 +62,7 @@ public class SyncService {
     private final TwsReader twsReader;
     private final PortfolioSyncService portfolioSyncService;
     private final SourcesInOrder<Stock> companyFigures;
+    private final NextEarningsDateFromFinnhub nextEarningsDateFromFinnhub;
     private final ApplicationEventPublisher eventPublisher;
     private final FlexDownloadService flexDownloadService;
     private final SettlementDayRatesService settlementDayRatesService;
@@ -72,6 +75,7 @@ public class SyncService {
      */
     public SyncService(TwsReader twsReader, PortfolioSyncService portfolioSyncService,
                        List<CompanyFiguresSource> companyFiguresSources,
+                       NextEarningsDateFromFinnhub nextEarningsDateFromFinnhub,
                        ApplicationEventPublisher eventPublisher, FlexDownloadService flexDownloadService,
                        SettlementDayRatesService settlementDayRatesService,
                        CapitalGainsTaxService capitalGainsTaxService,
@@ -80,6 +84,7 @@ public class SyncService {
         this.twsReader = twsReader;
         this.portfolioSyncService = portfolioSyncService;
         this.companyFigures = new SourcesInOrder<>("company figures", companyFiguresSources);
+        this.nextEarningsDateFromFinnhub = nextEarningsDateFromFinnhub;
         this.eventPublisher = eventPublisher;
         this.flexDownloadService = flexDownloadService;
         this.settlementDayRatesService = settlementDayRatesService;
@@ -105,6 +110,7 @@ public class SyncService {
         }
         storeWithCompanyFigures(reading);
         storeTheContractsOfTheListedStocks(listedStocksToRead, reading);
+        announceTheStoredSync();
         downloadMissingFlexReports(reading.snapshot());
         storeNewStockSplits();
         downloadMissingDollarRates(reading.snapshot());
@@ -124,6 +130,7 @@ public class SyncService {
                 listedStocksToRead.conIdsToReadClosesOf());
         storeWithCompanyFigures(reading);
         storeTheContractsOfTheListedStocks(listedStocksToRead, reading);
+        announceTheStoredSync();
         downloadMissingFlexReports(reading.snapshot());
         storeNewStockSplits();
         downloadMissingDollarRates(reading.snapshot());
@@ -168,12 +175,17 @@ public class SyncService {
         return scanDue;
     }
 
-    /**
-     * After the connection to TWS has closed: the company figures, then everything stored together, then the news that a
-     * sync is stored — the alerts are checked on it ({@link PortfolioSyncedEvent}).
-     */
+    /** After the connection to TWS has closed: the company figures, then everything stored together. */
     private void storeWithCompanyFigures(TwsReading reading) {
         portfolioSyncService.sync(reading, readCompanyFiguresOfHoldings(reading.snapshot()));
+    }
+
+    /**
+     * The news that a sync is stored — the alerts are checked on it ({@link PortfolioSyncedEvent}). After the contracts
+     * of the lists' stocks, so that a stock that became a recommendation in this sync's download has its contract, and
+     * with it its alert, in this very sync.
+     */
+    private void announceTheStoredSync() {
         eventPublisher.publishEvent(new PortfolioSyncedEvent());
     }
 
@@ -232,8 +244,10 @@ public class SyncService {
     /**
      * The company figures of each holding in dollars — its next report and four of the company's figures
      * (MY_HOLDINGS_TODO.md, decision 10) —, from Finviz first and Finnhub for what Finviz didn't answer
-     * ({@link SourcesInOrder}, which prints who answered). Only the symbols leave the app. Empty while no source is
-     * connected; a holding no source answered for is left out, and keeps what was stored before.
+     * ({@link SourcesInOrder}, which prints who answered); the next report is Finnhub's for every holding, since Finviz
+     * shows the latest report until it shows the next one ({@link NextEarningsDateFromFinnhub}). Only the symbols leave
+     * the app. Empty while no source is connected; a holding no source answered for is left out, and keeps what was
+     * stored before.
      */
     private Map<Integer, Stock> readCompanyFiguresOfHoldings(PortfolioSnapshot snapshot) {
         if (!companyFigures.isAnySourceConnected()) {
@@ -243,11 +257,14 @@ public class SyncService {
                 .filter(holding -> US_DOLLAR.equals(holding.currency()))
                 .toList();
         List<String> symbols = holdingsInDollars.stream().map(Holding::symbol).toList();
-        Map<String, Stock> companyFiguresBySymbol = companyFigures.answersFor(symbols, syncDateOf(snapshot));
+        LocalDate syncDate = syncDateOf(snapshot);
+        Map<String, Stock> companyFiguresBySymbol = companyFigures.answersFor(symbols, syncDate);
+        Map<String, Stock> companyFiguresWithNextEarningsDate =
+                nextEarningsDateFromFinnhub.addToStocksAnsweredByOtherSources(companyFiguresBySymbol, syncDate);
 
         Map<Integer, Stock> companyFiguresByConId = new LinkedHashMap<>();
         for (Holding holding : holdingsInDollars) {
-            Stock companyFiguresOfTheHolding = companyFiguresBySymbol.get(holding.symbol());
+            Stock companyFiguresOfTheHolding = companyFiguresWithNextEarningsDate.get(holding.symbol());
             if (companyFiguresOfTheHolding != null) {
                 companyFiguresByConId.put(holding.conId(), companyFiguresOfTheHolding);
             }

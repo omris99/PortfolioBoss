@@ -16,10 +16,11 @@ import java.util.List;
  * with the same pieces. The source's records go into the JSON as they are. The component names are JSON keys: one is
  * renamed or removed only together with {@code ui/src/types} and every reader of it, in the same change.
  *
- * @param answeredBy          the source that answered, as the screens name it: "Finviz", "Finnhub"
+ * @param answeredBy          the source of the four figures, as the screens name it: "Finviz", "Finnhub"
  * @param answeredAt          when it answered: a holding's on the last run a source answered for it, a scanned stock's
  *                            with its analysis
- * @param nextEarningsDate    {@code null} when the source knows no report in the next four months
+ * @param nextEarningsDate    Finnhub's, whichever source gave the figures; {@code null} when Finnhub knows no report in
+ *                            the next four months
  * @param reportsWithin14Days the timing note: the next report is due 0 to 14 days after the day it is counted from
  * @param companyFacts        the source's four figures; each {@code null} when the source doesn't give it
  * @param riskSigns           the risk signs (RECOMMENDATIONS_TODO.md, decision 5); {@code null} when the source gave

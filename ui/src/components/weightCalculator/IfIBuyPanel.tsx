@@ -1,13 +1,11 @@
 import { useState } from 'react';
-import { formatDate, formatMoney, formatPercent } from '../../lib/format';
+import { EMPTY_VALUE, formatMoney, formatPercent } from '../../lib/format';
 import { INPUT_CLASS } from '../../lib/formInput';
 import { NUMBER_INPUT_CLASS } from '../../lib/styles';
 import type { Holding } from '../../types/portfolio';
-import type { HotStock } from '../../types/recommendations';
 import { Field, FormError, InfoBand, SelectInput } from '../FormFields';
 import { weightsTabOf, type InvestmentsAndCash } from '../graphs/investmentsAndCash';
 import { InvestorTabs } from '../InvestorTabs';
-import { sectorText } from '../recommendations/hotStockTexts';
 import {
   amountOf,
   isAmountWithinDigitLimit,
@@ -16,6 +14,7 @@ import {
   sectorsOfHoldings,
   type Purchase,
   type SectorChoice,
+  type StockToBuy,
 } from './ifIBuy';
 import { CashCoverage, PlanRow, shareCountText } from './WeightCalculatorPanel';
 
@@ -28,10 +27,16 @@ function sectorChoiceOf(selectValue: string): SectorChoice | null {
   return { kind: 'sector', name: selectValue };
 }
 
-/** The sector's name in the result: the user's, or IB's first word for one not held yet. */
-function sectorNameOf(sectorChoice: SectorChoice, stock: HotStock): string {
+/** The sector's name in the result: the user's, or the source's first word for one not held yet. */
+function sectorNameOf(sectorChoice: SectorChoice, stock: StockToBuy): string {
   if (sectorChoice.kind === 'sector') return sectorChoice.name;
-  return stock.industry ?? 'Its sector';
+  return stock.sectorWords[0] ?? 'Its sector';
+}
+
+/** "Finviz: Healthcare / Biotechnology". */
+function sectorSourceText(stock: StockToBuy): string {
+  const words = stock.sectorWords.filter((word) => word !== null);
+  return `${stock.sectorSource}: ${words.length === 0 ? EMPTY_VALUE : words.join(' / ')}`;
 }
 
 /** "Buy 59 shares ≈ 4,967.80", then the commission, the stock and its sector after, and the cash. */
@@ -42,7 +47,7 @@ function PurchaseResult({
   tab,
 }: {
   purchase: Purchase;
-  stock: HotStock;
+  stock: StockToBuy;
   sectorChoice: SectorChoice | null;
   tab: InvestmentsAndCash;
 }) {
@@ -89,7 +94,7 @@ function IfIBuyResult({
   tab,
 }: {
   amountText: string;
-  stock: HotStock;
+  stock: StockToBuy;
   heldAs: Holding | null;
   sectorChoice: SectorChoice | null;
   tab: InvestmentsAndCash;
@@ -103,40 +108,41 @@ function IfIBuyResult({
     );
   }
   if (typeof amount !== 'number') return <FormError>{amount.reason}</FormError>;
-  const purchase = purchaseOf(tab, stock.momentum.lastClose, amount, heldAs, sectorChoice);
+  const purchase = purchaseOf(tab, stock.price, amount, heldAs, sectorChoice);
   if ('reason' in purchase) return <InfoBand>{purchase.reason}</InfoBand>;
   return <PurchaseResult purchase={purchase} stock={stock} sectorChoice={sectorChoice} tab={tab} />;
 }
 
 /**
- * The stock drawer's If I buy tab (DESIGN_BRIEF.md §8.3): an amount in dollars → whole shares at the last close, the
+ * The stock drawer's If I buy tab (DESIGN_BRIEF.md §8.3): an amount in dollars → whole shares at the stock's price, the
  * commission, and the stock's and its sector's weights after, on each tab (Portfolio, then every investor), the cash
- * checked like the Weight tab's purchase. The sector is picked from the user's own — already picked when one of IB's
- * words for it matches. The amount and the sector stay when the tab changes, to compare. A calculation only: nothing
- * is bought, nothing is saved.
+ * checked like the Weight tab's purchase. The sector is picked from the user's own — already picked when one of the
+ * source's words for it matches. The amount and the sector stay when the tab changes, to compare. A calculation only:
+ * nothing is bought, nothing is saved.
  */
 export function IfIBuyPanel({
   stock,
   tabs,
   openHoldings,
 }: {
-  stock: HotStock;
+  stock: StockToBuy;
   tabs: InvestmentsAndCash[];
   openHoldings: Holding[];
 }) {
   const sectors = sectorsOfHoldings(openHoldings);
-  const matchingSector = matchingSectorOf([stock.industry, stock.category], sectors);
+  const matchingSector = matchingSectorOf(stock.sectorWords, sectors);
   const [selectedInvestorId, setSelectedInvestorId] = useState<number | null>(null);
   const [amountText, setAmountText] = useState('');
   const [sectorValue, setSectorValue] = useState(matchingSector ?? '');
   const tab = weightsTabOf(tabs, selectedInvestorId);
-  const heldAs = openHoldings.find((holding) => holding.conId === stock.conId) ?? null;
+  const heldAs =
+    stock.conId === null ? null : (openHoldings.find((holding) => holding.conId === stock.conId) ?? null);
   const amount = amountOf(amountText);
   const isAmountUnusable = amount !== null && typeof amount !== 'number';
   const sectorHint =
     matchingSector !== null && sectorValue === matchingSector
-      ? `IB: ${sectorText(stock)} · picked for you`
-      : `IB: ${sectorText(stock)}`;
+      ? `${sectorSourceText(stock)} · picked for you`
+      : sectorSourceText(stock);
 
   return (
     <div>
@@ -183,8 +189,7 @@ export function IfIBuyPanel({
         tab={tab}
       />
       <p className="mt-4 text-caption text-faint">
-        At the last close, {formatMoney(stock.momentum.lastClose)}, of {formatDate(stock.momentum.asOf)}. A calculation
-        only: nothing is sold or bought.
+        At {stock.priceWords}, {formatMoney(stock.price)}. A calculation only: nothing is sold or bought.
       </p>
     </div>
   );

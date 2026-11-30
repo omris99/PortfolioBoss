@@ -23,6 +23,7 @@ import portfolioboss.ai.Sentiment;
 import portfolioboss.ai.SourceConsensus;
 import portfolioboss.ai.StockAnalysisResult;
 import portfolioboss.ai.StockSearches;
+import portfolioboss.db.recommendationlists.ListedStockEntity;
 import portfolioboss.db.recommendations.ScanCandidateEntity;
 import portfolioboss.sources.CompanyFacts;
 import portfolioboss.sources.EarningsDate;
@@ -40,7 +41,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * The {@code stock_analysis} table against the real PostgreSQL test database, like {@code PortfolioSyncServiceTest}:
  * that Claude's result goes into the {@code JSONB} column and comes back the same, that the latest analysis of every
- * holding is found in one query, and that a row is a holding's or a scanned stock's (V10).
+ * holding is found in one query, and that a row is a holding's, a scanned stock's (V10) or a listed stock's (V23).
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -204,14 +205,46 @@ class StockAnalysisRepositoryTest {
         long appleHoldingId = insertHolding(265598, "AAPL");
         long candidateId = insertScanCandidate(9001, "HOTA").id();
 
-        assertThatThrownBy(() -> insertAnalysisRow(appleHoldingId, candidateId))
+        assertThatThrownBy(() -> insertAnalysisRow(appleHoldingId, candidateId, null))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
     void theTableRefusesARowOfNeitherAHoldingNorAScannedStock() {
-        assertThatThrownBy(() -> insertAnalysisRow(null, null))
+        assertThatThrownBy(() -> insertAnalysisRow(null, null, null))
                 .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    /** V23: exactly one of the three — a scanned stock's and a listed stock's at once is refused too. */
+    @Test
+    void theTableRefusesARowOfBothAScannedAndAListedStock() {
+        long candidateId = insertScanCandidate(9001, "HOTA").id();
+        long listedStockId = insertListedStock("VELQ", MONDAY).id();
+
+        assertThatThrownBy(() -> insertAnalysisRow(null, candidateId, listedStockId))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    /**
+     * A listed stock is stored again with each day's download, as a new row: its latest analysis is found by its symbol,
+     * from any download — and it is no holding's.
+     */
+    @Test
+    void theLatestAnalysisOfEveryListedSymbolIsFoundFromAnyDownload() {
+        stockAnalysisRepository.save(listedStockAnalysisOf(insertListedStock("VELQ", MONDAY), MONDAY));
+        ListedStockEntity velqOfTuesday = insertListedStock("VELQ", TUESDAY);
+        stockAnalysisRepository.save(listedStockAnalysisOf(velqOfTuesday, TUESDAY));
+        stockAnalysisRepository.save(listedStockAnalysisOf(insertListedStock("NIMX", MONDAY), MONDAY));
+        startReadingFromTheDatabase();
+
+        List<StockAnalysisEntity> latest =
+                stockAnalysisRepository.findLatestOfEveryListedSymbol(List.of("VELQ", "NIMX"));
+
+        assertThat(latest).extracting(StockAnalysisEntity::analyzedAt).containsExactly(MONDAY, TUESDAY);
+        assertThat(latest.getLast().listedStockId()).isEqualTo(velqOfTuesday.id());
+        assertThat(latest.getLast().holdingId()).isNull();
+        assertThat(latest.getLast().companyFigures()).isNull();
+        assertThat(stockAnalysisRepository.findLatestOfEveryHolding()).isEmpty();
     }
 
     @Test
@@ -288,13 +321,30 @@ class StockAnalysisRepositoryTest {
         return entityManager.find(ScanCandidateEntity.class, candidateId);
     }
 
+    private StockAnalysisEntity listedStockAnalysisOf(ListedStockEntity listedStock, Instant analyzedAt) {
+        return new StockAnalysisEntity(listedStock, analyzedAt, "claude-sonnet-5-5", appleResult(), appleSearches(),
+                10500, 900, 5, new BigDecimal("0.030000"));
+    }
+
+    /** A download of the lists with one stock, and that stock's row in it, read back as Hibernate's entity. */
+    private ListedStockEntity insertListedStock(String symbol, Instant downloadedAt) {
+        long downloadId = jdbc.queryForObject("""
+                insert into stock_lists_download (source, downloaded_at) values ('Finviz', ?) returning id
+                """, Long.class, Timestamp.from(downloadedAt));
+        long listedStockId = jdbc.queryForObject("""
+                insert into listed_stock (download_id, recommendation_list, symbol, figures)
+                values (?, 'FAST_GROWTH', ?, jsonb_build_object('symbol', ?::text)) returning id
+                """, Long.class, downloadId, symbol, symbol);
+        return entityManager.find(ListedStockEntity.class, listedStockId);
+    }
+
     /** A row written straight to the table, past the entity's constructors. */
-    private void insertAnalysisRow(Long holdingId, Long scanCandidateId) {
+    private void insertAnalysisRow(Long holdingId, Long scanCandidateId, Long listedStockId) {
         jdbc.update("""
-                insert into stock_analysis (holding_id, scan_candidate_id, analyzed_at, model, result, input_tokens,
-                                            output_tokens, tavily_credits, cost_usd)
-                values (?, ?, ?, 'claude-sonnet-5-5', '{}'::jsonb, 10500, 900, 5, 0.03)
-                """, holdingId, scanCandidateId, Timestamp.from(MONDAY));
+                insert into stock_analysis (holding_id, scan_candidate_id, listed_stock_id, analyzed_at, model, result,
+                                            input_tokens, output_tokens, tavily_credits, cost_usd)
+                values (?, ?, ?, ?, 'claude-sonnet-5-5', '{}'::jsonb, 10500, 900, 5, 0.03)
+                """, holdingId, scanCandidateId, listedStockId, Timestamp.from(MONDAY));
     }
 
     private long insertHolding(int conId, String symbol) {

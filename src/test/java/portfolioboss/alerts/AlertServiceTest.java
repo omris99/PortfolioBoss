@@ -9,28 +9,19 @@ import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import portfolioboss.calculation.alerts.AlertSetting;
-import portfolioboss.calculation.marketdata.AnalystTargetCalculator;
-import portfolioboss.calculation.marketdata.Momentum;
-import portfolioboss.calculation.recommendations.HotStockCalculator;
 import portfolioboss.calculation.splits.StockSplit;
 import portfolioboss.db.alerts.AlertSettingEntity;
 import portfolioboss.db.alerts.AlertSettingRepository;
-import portfolioboss.db.recommendations.ScanCandidateEntity;
-import portfolioboss.db.recommendations.ScanRepository;
+import portfolioboss.db.recommendationlists.StockListsDownloadEntity;
+import portfolioboss.db.recommendationlists.StockListsDownloadRepository;
 import portfolioboss.db.splits.StockSplitEntity;
 import portfolioboss.db.splits.StockSplitRepository;
-import portfolioboss.ib.AnalystPriceTarget;
 import portfolioboss.ib.Holding;
 import portfolioboss.ib.PortfolioSnapshot;
-import portfolioboss.ib.Scan;
-import portfolioboss.ib.ScanRow;
-import portfolioboss.ib.StockContractDetails;
 import portfolioboss.model.alerts.AlertType;
-import portfolioboss.recommendations.CandidateWithItsList;
-import portfolioboss.recommendations.ScanListsService;
-import portfolioboss.recommendations.ShortList;
+import portfolioboss.model.recommendations.RecommendationList;
+import portfolioboss.model.recommendations.ScreenedStock;
 import portfolioboss.sync.PortfolioSyncService;
 
 import java.math.BigDecimal;
@@ -38,18 +29,19 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.BDDMockito.given;
+import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * The check, "seen" and the settings' Save against the real PostgreSQL test database — what they store in the
- * {@code alert} and {@code alert_setting} tables; what the bell reads of them is {@code AlertsReadServiceTest}'s —, with
- * the short list replaced by a stand-in ({@code @MockitoBean}). Two made-up holdings, ABCD and WXYZ, 100 shares each at
- * an average of $100; a P&L of −2,000 is −20%. The "trades" alert is turned off in each test — a holding synced without
- * trades has the "no buy entered" warning —, except in the one about it.
+ * {@code alert} and {@code alert_setting} tables; what the bell reads of them is {@code AlertsReadServiceTest}'s. Two
+ * made-up holdings, ABCD and WXYZ, 100 shares each at an average of $100; a P&L of −2,000 is −20%. The "trades" alert is
+ * turned off in each test — a holding synced without trades has the "no buy entered" warning —, except in the one about
+ * it. The Recommendations lists' downloads are stored as the download stores them, with made-up stocks, VELQ and MRWS.
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -63,6 +55,12 @@ class AlertServiceTest {
     private static final Instant FIRST_SYNC = Instant.parse("2026-11-10T21:40:00Z");
     private static final Instant SECOND_SYNC = Instant.parse("2026-11-11T21:40:00Z");
     private static final Instant THIRD_SYNC = Instant.parse("2026-11-12T21:40:00Z");
+    private static final Instant FIRST_DOWNLOAD = Instant.parse("2026-11-10T21:30:00Z");
+    private static final Instant SECOND_DOWNLOAD = Instant.parse("2026-11-11T21:30:00Z");
+    private static final int VELQ_CON_ID = 9001;
+    private static final int MRWS_CON_ID = 9002;
+    /** Both made-up stocks' contracts, as an earlier download found them. */
+    private static final Map<String, Integer> BOTH_CONTRACTS_FOUND = Map.of("VELQ", VELQ_CON_ID, "MRWS", MRWS_CON_ID);
     private static final AlertSetting TRADES_ALERT_OFF = new AlertSetting(AlertType.TRADES_DONT_MATCH_IB, false, null);
 
     @Autowired
@@ -75,7 +73,7 @@ class AlertServiceTest {
     private AlertSettingRepository alertSettingRepository;
 
     @Autowired
-    private ScanRepository scanRepository;
+    private StockListsDownloadRepository stockListsDownloadRepository;
 
     @Autowired
     private TestEntityManager entityManager;
@@ -86,13 +84,9 @@ class AlertServiceTest {
     @Autowired
     private StockSplitRepository stockSplitRepository;
 
-    @MockitoBean
-    private ScanListsService scanListsService;
-
     @BeforeEach
-    void turnOffTheTradesAlertAndEmptyTheShortList() {
+    void turnOffTheTradesAlert() {
         alertSettingRepository.save(new AlertSettingEntity(TRADES_ALERT_OFF));
-        given(scanListsService.shortListOfLatestScan()).willReturn(new ShortList(null, 0, 0, List.of()));
     }
 
     @Test
@@ -174,19 +168,86 @@ class AlertServiceTest {
         assertThat(countOf("select count(*) from alert where alert_type = 'TRADES_DONT_MATCH_IB'")).isZero();
     }
 
+    // ── the Recommendations lists (RECOMMENDATIONS_FINVIZ_TODO.md, session 3ב) ───────────────────────
+
+    /** VELQ is the fast growth list's first recommendation; MRWS is on the list, not recommended: no alert. */
     @Test
-    void aStockInTheShortListIsAnAlertWithoutAHolding() {
+    void aRecommendationOfTheLatestDownloadIsAnAlertWithoutAHolding() {
         syncAt(FIRST_SYNC, 0, 0);
-        given(scanListsService.shortListOfLatestScan()).willReturn(shortListOfHota());
+        storeDownload(FIRST_DOWNLOAD, Map.of(RecommendationList.FAST_GROWTH, List.of("VELQ", "MRWS")),
+                Map.of(RecommendationList.FAST_GROWTH, List.of("VELQ")), BOTH_CONTRACTS_FOUND);
 
         alertService.checkAlerts();
 
         assertThat(jdbc.queryForMap("select alert_type, con_id, symbol, subject, message from alert"))
-                .containsEntry("alert_type", "ENTERED_SHORT_LIST")
-                .containsEntry("con_id", 9001)
-                .containsEntry("symbol", "HOTA")
-                .containsEntry("subject", null)
-                .containsEntry("message", "Entered the short list: hot, target 30.0% above the price");
+                .containsEntry("alert_type", "BECAME_A_RECOMMENDATION")
+                .containsEntry("con_id", VELQ_CON_ID)
+                .containsEntry("symbol", "VELQ")
+                .containsEntry("subject", "FAST_GROWTH")
+                .containsEntry("message", "Became a recommendation: fast growth, #1");
+    }
+
+    /** The user's rule of 29.11: a stock in two lists can be recommended in both — each list its own alert. */
+    @Test
+    void aStockRecommendedInTwoListsIsTwoAlerts() {
+        syncAt(FIRST_SYNC, 0, 0);
+        storeDownload(FIRST_DOWNLOAD,
+                Map.of(RecommendationList.SLOW_GROWTH, List.of("MRWS", "VELQ"), RecommendationList.VALUE, List.of("VELQ")),
+                Map.of(RecommendationList.SLOW_GROWTH, List.of("MRWS", "VELQ"), RecommendationList.VALUE, List.of("VELQ")),
+                BOTH_CONTRACTS_FOUND);
+
+        alertService.checkAlerts();
+
+        assertThat(jdbc.queryForList("select subject, message from alert where symbol = 'VELQ' order by subject"))
+                .extracting(row -> row.get("subject"), row -> row.get("message"))
+                .containsExactly(
+                        tuple("SLOW_GROWTH", "Became a recommendation: slow growth, #2"),
+                        tuple("VALUE", "Became a recommendation: value, #1"));
+    }
+
+    /** An alert is kept by contract: a symbol TWS hasn't found has none. */
+    @Test
+    void aRecommendationWhoseContractIsntFoundIsNoAlert() {
+        syncAt(FIRST_SYNC, 0, 0);
+        storeDownload(FIRST_DOWNLOAD, Map.of(RecommendationList.FAST_GROWTH, List.of("VELQ")),
+                Map.of(RecommendationList.FAST_GROWTH, List.of("VELQ")), Map.of());
+
+        alertService.checkAlerts();
+
+        assertThat(countOf("select count(*) from alert")).isZero();
+    }
+
+    /** The place is only in the words: from #2 to #1 is the same recommendation, still open, its words of then. */
+    @Test
+    void aRecommendationMovingUpAPlaceStaysOneAlert() {
+        syncAt(FIRST_SYNC, 0, 0);
+        storeDownload(FIRST_DOWNLOAD, Map.of(RecommendationList.FAST_GROWTH, List.of("MRWS", "VELQ")),
+                Map.of(RecommendationList.FAST_GROWTH, List.of("MRWS", "VELQ")), BOTH_CONTRACTS_FOUND);
+        alertService.checkAlerts();
+
+        storeDownload(SECOND_DOWNLOAD, Map.of(RecommendationList.FAST_GROWTH, List.of("VELQ")),
+                Map.of(RecommendationList.FAST_GROWTH, List.of("VELQ")), BOTH_CONTRACTS_FOUND);
+        alertService.checkAlerts();
+
+        assertThat(jdbc.queryForList("select message from alert where symbol = 'VELQ' and ended_at is null",
+                String.class)).containsExactly("Became a recommendation: fast growth, #2");
+        assertThat(countOf("select count(*) from alert where symbol = 'VELQ'")).isEqualTo(1);
+    }
+
+    /** Only the latest download counts: VELQ still on the list, no longer recommended — its alert ends. */
+    @Test
+    void aStockNoLongerRecommendedEndsItsAlert() {
+        syncAt(FIRST_SYNC, 0, 0);
+        storeDownload(FIRST_DOWNLOAD, Map.of(RecommendationList.FAST_GROWTH, List.of("VELQ")),
+                Map.of(RecommendationList.FAST_GROWTH, List.of("VELQ")), BOTH_CONTRACTS_FOUND);
+        alertService.checkAlerts();
+
+        storeDownload(SECOND_DOWNLOAD, Map.of(RecommendationList.FAST_GROWTH, List.of("VELQ")), Map.of(),
+                BOTH_CONTRACTS_FOUND);
+        alertService.checkAlerts();
+
+        assertThat(countOf("select count(*) from alert where symbol = 'VELQ' and ended_at is not null")).isEqualTo(1);
+        assertThat(countOf("select count(*) from alert where ended_at is null")).isZero();
     }
 
     /**
@@ -262,27 +323,34 @@ class AlertServiceTest {
     }
 
     /**
-     * A stored scan's one stock, HOTA, as the short list hands it over: three firms' targets of $130 against a last close
-     * of $100, so 30% above the price.
+     * A download of the lists, as the download stores it: each list's stocks in its order, its recommendations among them
+     * the first first.
+     *
+     * @param knownConIdBySymbol the contracts found for the symbols; a symbol without one has no contract yet
      */
-    private ShortList shortListOfHota() {
-        int hotaConId = 9001;
-        Instant scannedAt = Instant.parse("2026-11-10T21:05:00Z");
-        portfolioSyncService.syncScan(new Scan(scannedAt,
-                List.of(new ScanRow("SCAN_histPerfRatio3m_DESC", 0, hotaConId, "HOTA")),
-                Map.of(hotaConId, new StockContractDetails(hotaConId, "NASDAQ", "HOTA INC", "Technology", "Software"))),
-                Map.of());
-        ScanCandidateEntity hota = scanRepository.findFirstByOrderByScannedAtDesc().orElseThrow().candidates().getFirst();
-        LocalDate scanDate = LocalDate.of(2026, 11, 10);
-        List<AnalystPriceTarget> targets = List.of("Firm A", "Firm B", "Firm C").stream()
-                .map(firm -> new AnalystPriceTarget(scanDate.minusDays(10).atTime(9, 0), firm, 130.0, 120.0,
-                        "HOTA Price Target Raised to $130.00/Share From $120.00 by " + firm))
-                .toList();
-        Momentum momentum = new Momentum(scanDate, 100.0, 98.0, 95.0, 80.0, 102.0, 6.0, 2.0, scanDate.minusYears(1),
-                104.0, 40.0, 10.0);
-        CandidateWithItsList hotaInTheShortList = new CandidateWithItsList(hota, new HotStockCalculator(momentum),
-                new AnalystTargetCalculator(targets, 100.0, scanDate));
-        return new ShortList(1L, 1, 1, List.of(hotaInTheShortList));
+    private void storeDownload(Instant downloadedAt, Map<RecommendationList, List<String>> symbolsOfEachList,
+                               Map<RecommendationList, List<String>> recommendedSymbolsOfEachList,
+                               Map<String, Integer> knownConIdBySymbol) {
+        Map<RecommendationList, Integer> stockCountInEachScreen = new HashMap<>();
+        symbolsOfEachList.forEach((recommendationList, symbols) ->
+                stockCountInEachScreen.put(recommendationList, symbols.size()));
+        stockListsDownloadRepository.save(new StockListsDownloadEntity("Finviz", downloadedAt,
+                screenedStocksOfEachList(symbolsOfEachList), screenedStocksOfEachList(recommendedSymbolsOfEachList),
+                stockCountInEachScreen, knownConIdBySymbol));
+    }
+
+    private Map<RecommendationList, List<ScreenedStock>> screenedStocksOfEachList(
+            Map<RecommendationList, List<String>> symbolsOfEachList) {
+        Map<RecommendationList, List<ScreenedStock>> stocksOfEachList = new HashMap<>();
+        symbolsOfEachList.forEach((recommendationList, symbols) ->
+                stocksOfEachList.put(recommendationList, symbols.stream().map(this::screenedStockOf).toList()));
+        return stocksOfEachList;
+    }
+
+    /** Every figure made up, the same for every stock: only the symbol tells two apart. */
+    private ScreenedStock screenedStockOf(String symbol) {
+        return new ScreenedStock(symbol, symbol + " Inc", "Technology", "Software", "USA", 5230.40, 82.15, 34.10,
+                28.40, 1.4, 6.10, 4.20, 30.20, 12.50, 18.30, 9.40, 71.20, 22.10, 15.30, 0.42, null, 95.00, 1.90);
     }
 
     private int countOf(String countQuery) {

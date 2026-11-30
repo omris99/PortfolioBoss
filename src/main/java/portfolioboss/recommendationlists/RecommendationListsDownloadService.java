@@ -2,6 +2,8 @@ package portfolioboss.recommendationlists;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import portfolioboss.calculation.recommendations.RecommendationListPicker;
+import portfolioboss.calculation.recommendations.RecommendationListSorter;
 import portfolioboss.calculation.recommendations.ScanSchedule;
 import portfolioboss.db.recommendationlists.ListedStockEntity;
 import portfolioboss.db.recommendationlists.ListedStockRepository;
@@ -10,7 +12,6 @@ import portfolioboss.db.recommendationlists.StockListsDownloadRepository;
 import portfolioboss.model.recommendations.RecommendationList;
 import portfolioboss.model.recommendations.ScreenedStock;
 import portfolioboss.sources.finviz.FinvizClient;
-import portfolioboss.sources.finviz.FinvizScreen;
 import portfolioboss.sources.finviz.FinvizScreens;
 import portfolioboss.sources.finviz.FinvizStock;
 
@@ -21,7 +22,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -31,7 +31,8 @@ import java.util.stream.Collectors;
 /**
  * The Recommendations page's three lists (RECOMMENDATIONS_FINVIZ_TODO.md, session 2), for the sync: downloaded from
  * Finviz once a trading day, each Finviz row translated into the app's {@link ScreenedStock} — the rest of the app never
- * sees Finviz's record (decision 4) —, and stored with the IB contracts already known for their symbols; then, once a
+ * sees Finviz's record (decision 4) —, each list sorted and cut to its first 40 with its recommendations (session 3), and
+ * stored with the IB contracts already known for their symbols; then, once a
  * trading day, what IB is asked for — the contracts not found yet, and the daily closes —, and what it found. While
  * Finviz is off nothing is downloaded, and the closes of the lists stored before are still read (decision 10).
  *
@@ -76,9 +77,9 @@ public class RecommendationListsDownloadService {
             return;
         }
         try {
-            Map<RecommendationList, List<ScreenedStock>> stocksByList =
+            Map<RecommendationList, List<ScreenedStock>> stocksOfEachScreen =
                     downloadEveryList(LocalDate.ofInstant(now, ZoneId.systemDefault()));
-            storeTheDownload(stocksByList, now);
+            storeTheDownload(stocksOfEachScreen, now);
         } catch (RuntimeException e) {
             System.err.println("[recommendationlists error] the lists were not downloaded from Finviz: "
                     + e.getMessage());
@@ -134,31 +135,59 @@ public class RecommendationListsDownloadService {
     private Map<RecommendationList, List<ScreenedStock>> downloadEveryList(LocalDate today) {
         Map<RecommendationList, List<ScreenedStock>> stocksByList = new EnumMap<>(RecommendationList.class);
         for (RecommendationList list : RecommendationList.values()) {
-            stocksByList.put(list, screenedStocksOf(finvizScreens.stocksOf(finvizScreenOf(list), today)));
+            stocksByList.put(list,
+                    screenedStocksOf(finvizScreens.stocksOf(new FinvizScreenOfTheList(list).finvizScreen(), today)));
         }
         return stocksByList;
     }
 
-    private void storeTheDownload(Map<RecommendationList, List<ScreenedStock>> stocksByList, Instant downloadedAt) {
-        Set<String> symbols = stocksByList.values().stream()
+    /**
+     * Each list sorted by the user's rules and cut to its first 40 — only those are stored (the user's choice,
+     * 29.11.2026) —, with its recommendations, picked now so that the measurement has what was recommended that day, and
+     * how many stocks its screen passed.
+     */
+    private void storeTheDownload(Map<RecommendationList, List<ScreenedStock>> stocksOfEachScreen,
+                                  Instant downloadedAt) {
+        Map<RecommendationList, List<ScreenedStock>> firstStocksOfEachList = new EnumMap<>(RecommendationList.class);
+        Map<RecommendationList, List<ScreenedStock>> recommendedStocksOfEachList =
+                new EnumMap<>(RecommendationList.class);
+        Map<RecommendationList, Integer> stockCountInEachScreen = new EnumMap<>(RecommendationList.class);
+        stocksOfEachScreen.forEach((list, stocksOfTheScreen) -> {
+            List<ScreenedStock> firstStocks = new RecommendationListSorter(list, stocksOfTheScreen).firstStocksOfTheList();
+            firstStocksOfEachList.put(list, firstStocks);
+            recommendedStocksOfEachList.put(list, new RecommendationListPicker(list, firstStocks).recommendedStocks());
+            stockCountInEachScreen.put(list, stocksOfTheScreen.size());
+        });
+        Set<String> symbols = firstStocksOfEachList.values().stream()
                 .flatMap(List::stream)
                 .map(ScreenedStock::symbol)
                 .collect(Collectors.toSet());
-        downloadRepository.save(new StockListsDownloadEntity(FinvizClient.SOURCE_NAME, downloadedAt, stocksByList,
+        downloadRepository.save(new StockListsDownloadEntity(FinvizClient.SOURCE_NAME, downloadedAt,
+                firstStocksOfEachList, recommendedStocksOfEachList, stockCountInEachScreen,
                 listedStockRepository.knownConIdBySymbol(symbols)));
-        String counts = stocksByList.entrySet().stream()
-                .map(listAndStocks -> wordsOf(listAndStocks.getKey()) + " " + listAndStocks.getValue().size())
+        printTheLists(firstStocksOfEachList, stockCountInEachScreen);
+        printTheRecommendations(recommendedStocksOfEachList);
+    }
+
+    /** "[recommendationlists] Finviz: fast growth 40 of 40, slow growth 40 of 453, value 34 of 247 stocks". */
+    private void printTheLists(Map<RecommendationList, List<ScreenedStock>> firstStocksOfEachList,
+                               Map<RecommendationList, Integer> stockCountInEachScreen) {
+        String counts = firstStocksOfEachList.entrySet().stream()
+                .map(listAndStocks -> listAndStocks.getKey().inWords() + " " + listAndStocks.getValue().size()
+                        + " of " + stockCountInEachScreen.get(listAndStocks.getKey()))
                 .collect(Collectors.joining(", "));
         System.out.println("[recommendationlists] Finviz: " + counts + " stocks");
     }
 
-    /** The screen of each list (decision 12): a new list without a screen doesn't compile. */
-    private FinvizScreen finvizScreenOf(RecommendationList list) {
-        return switch (list) {
-            case FAST_GROWTH -> FinvizScreen.FAST_GROWTH;
-            case SLOW_GROWTH -> FinvizScreen.SLOW_GROWTH;
-            case VALUE -> FinvizScreen.VALUE;
-        };
+    /** "[recommendationlists] recommended: fast growth FENC, DCTH, DDOG · slow growth none · value VICI". */
+    private void printTheRecommendations(Map<RecommendationList, List<ScreenedStock>> recommendedStocksOfEachList) {
+        String recommendations = recommendedStocksOfEachList.entrySet().stream()
+                .map(listAndStocks -> listAndStocks.getKey().inWords() + " " + (listAndStocks.getValue().isEmpty()
+                        ? "none"
+                        : listAndStocks.getValue().stream().map(ScreenedStock::symbol)
+                        .collect(Collectors.joining(", "))))
+                .collect(Collectors.joining(" · "));
+        System.out.println("[recommendationlists] recommended: " + recommendations);
     }
 
     /** In Finviz's order; a symbol Finviz sends twice is kept once, as it first came. */
@@ -178,17 +207,12 @@ public class RecommendationListsDownloadService {
                 finvizStock.epsGrowthPast5YearsPercent(), finvizStock.salesGrowthPast5YearsPercent(),
                 finvizStock.salesGrowthQuarterOverQuarterPercent(), finvizStock.grossMarginPercent(),
                 finvizStock.operatingMarginPercent(), finvizStock.netProfitMarginPercent(), finvizStock.debtToEquity(),
-                finvizStock.nextEarningsDate(), finvizStock.analystTargetPrice(),
+                finvizStock.latestOrNextEarningsDate(), finvizStock.analystTargetPrice(),
                 finvizStock.analystRecommendation());
     }
 
     /** Finviz writes a share class with a "-" where IB writes a space: "BRK-B", "BRK B". */
     private String ibSymbolOf(String finvizSymbol) {
         return finvizSymbol.replace('-', ' ');
-    }
-
-    /** "fast growth", for the console. */
-    private String wordsOf(RecommendationList list) {
-        return list.name().toLowerCase(Locale.ROOT).replace('_', ' ');
     }
 }

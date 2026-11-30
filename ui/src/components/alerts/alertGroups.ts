@@ -10,12 +10,11 @@ export interface AlertGroupWords {
 
 /**
  * The bell's two groups in the panel's order (round 6, the design system's AlertsPanel): the holdings first, so that the
- * short list's many "Entered the short list" can't push them out of sight. Which group an alert is in comes from the
- * server.
+ * many "Became a recommendation" can't push them out of sight. Which group an alert is in comes from the server.
  */
 export const ALERT_GROUPS: AlertGroupWords[] = [
   { group: 'YOUR_HOLDINGS', heading: 'Your holdings', noneText: 'Nothing on your holdings.' },
-  { group: 'SHORT_LIST', heading: 'The short list', noneText: 'Nothing on the short list.' },
+  { group: 'RECOMMENDATIONS', heading: 'Recommendations', noneText: 'Nothing on the recommendations.' },
 ];
 
 /** How many alerts a group shows before "Show 28 more". */

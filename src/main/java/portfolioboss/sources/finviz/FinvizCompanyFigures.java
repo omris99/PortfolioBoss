@@ -14,7 +14,9 @@ import java.util.Map;
 /**
  * Finviz as the first source of the company figures (RECOMMENDATIONS_FINVIZ_TODO.md, decision 9): a screen without
  * filters, of only the stocks asked about — every holding in one request, where Finnhub needs two calls a stock. Its row
- * gives the four figures and the next report; a stock Finviz has no row for is left out, and Finnhub is asked about it.
+ * gives the four figures; a stock Finviz has no row for is left out, and Finnhub is asked about it. No next report:
+ * Finviz's "Earnings Date" is the latest report until it shows the next one, so the next report is Finnhub's
+ * ({@code finnhub.NextEarningsDateFromFinnhub}, which the callers ask after this source).
  */
 @Component
 @Order(1)
@@ -65,12 +67,12 @@ public class FinvizCompanyFigures implements CompanyFiguresSource {
 
     /**
      * Finviz has no revenue growth of the last 12 months, Finnhub's figure: its latest quarter against the same quarter a
-     * year before stands in for it (decision 12).
+     * year before stands in for it (decision 12, the user's OK of 29.11.2026). Without a next report: see the class.
      */
     private Stock companyFiguresOf(String ibSymbol, FinvizStock finvizStock) {
         CompanyFacts companyFacts = new CompanyFacts(finvizStock.salesGrowthQuarterOverQuarterPercent(),
                 finvizStock.netProfitMarginPercent(), finvizStock.debtToEquity(), finvizStock.pe());
-        return new Stock(ibSymbol, finvizStock.nextEarningsDate(), companyFacts, FinvizClient.SOURCE_NAME);
+        return new Stock(ibSymbol, null, companyFacts, FinvizClient.SOURCE_NAME);
     }
 
     private String finvizSymbolOf(String ibSymbol) {

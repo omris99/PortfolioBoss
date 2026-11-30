@@ -11,6 +11,24 @@ import { calculateWholeSharesForAmount, type CannotCalculate } from './targetWei
  * change the weights, which leave it out.
  */
 
+/**
+ * The stock If I buy works out a purchase of — a stock of the Recommendations lists (session 3ג) —, as much of it as
+ * the calculation needs.
+ */
+export interface StockToBuy {
+  symbol: string;
+  /** Its IB contract, to find it among the holdings; `null` while IB hasn't found it — then it isn't held. */
+  conId: number | null;
+  /** What a share is bought at here. */
+  price: number;
+  /** The line under the result says what the price is: "the last close of 28/11/2026". */
+  priceWords: string;
+  /** Its source's words for its sector, the broad one first: matched against the holdings' sectors. */
+  sectorWords: (string | null)[];
+  /** Whose words they are: "Finviz". */
+  sectorSource: string;
+}
+
 /** The sector the user picked for the stock: one of their own, or one none of their holdings has yet. */
 export type SectorChoice = { kind: 'sector'; name: string } | { kind: 'notHeldYet' };
 
@@ -126,8 +144,8 @@ export function sectorsOfHoldings(openHoldings: Holding[]): string[] {
   return [...new Set(sectors)].sort((first, second) => first.localeCompare(second));
 }
 
-/** The user's sector named like one of IB's two words for the stock ("Technology", "Software"), ignoring case. */
-export function matchingSectorOf(ibWords: (string | null)[], sectors: string[]): string | null {
-  const ibWordsInLowerCase = ibWords.filter((word) => word !== null).map((word) => word.toLowerCase());
-  return sectors.find((sector) => ibWordsInLowerCase.includes(sector.toLowerCase())) ?? null;
+/** The user's sector named like one of the source's words for the stock ("Technology", "Software"), ignoring case. */
+export function matchingSectorOf(sectorWords: (string | null)[], sectors: string[]): string | null {
+  const sectorWordsInLowerCase = sectorWords.filter((word) => word !== null).map((word) => word.toLowerCase());
+  return sectors.find((sector) => sectorWordsInLowerCase.includes(sector.toLowerCase())) ?? null;
 }

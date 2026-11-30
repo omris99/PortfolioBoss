@@ -37,6 +37,8 @@ export default {
       'warn-real': { DEFAULT: role('warn-real'), soft: role('warn-real-soft') },
       'on-warn-real': role('on-warn-real'),
       highlight: role('highlight'),
+      // A recommended stock's row and tags in the Recommendations lists: the highlighter at a quarter of its strength.
+      recommended: role('recommended'),
       // The Averaging calculator's box of what to know: `bg-gradient-to-b from-what-to-know-top to-what-to-know-bottom`.
       'what-to-know': { top: role('what-to-know-top'), bottom: role('what-to-know-bottom') },
       signal: { green: role('signal-green'), yellow: role('signal-yellow'), red: role('signal-red'), none: role('signal-none') },

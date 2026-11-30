@@ -13,20 +13,20 @@ export type AlertType =
   | 'FAR_BELOW_AVERAGE_COST'
   | 'ABOVE_WEIGHT_LIMIT'
   | 'TRADES_DONT_MATCH_IB'
-  | 'ENTERED_SHORT_LIST';
+  | 'BECAME_A_RECOMMENDATION';
 
 /**
  * The bell's two groups, as `model.alerts.AlertGroup` names them; which one an alert is in is the server's
  * (`AlertGroupCalculator`): a stock held now is first of all a holding.
  */
-export type AlertGroup = 'YOUR_HOLDINGS' | 'SHORT_LIST';
+export type AlertGroup = 'YOUR_HOLDINGS' | 'RECOMMENDATIONS';
 
 export interface Alert {
   id: number;
   alertType: AlertType;
   conId: number;
   symbol: string;
-  /** The holding whose drawer it opens; `null` for a stock from the scan that isn't held. */
+  /** The holding whose drawer it opens; `null` for a stock of the Recommendations lists that isn't held. */
   holdingId: number | null;
   /** In English, as the server wrote it when the condition became true. */
   message: string;

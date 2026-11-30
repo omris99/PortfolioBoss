@@ -15,6 +15,7 @@ import portfolioboss.exceptions.AnalysisOffException;
 import portfolioboss.exceptions.CandidateNotFoundException;
 import portfolioboss.exceptions.HoldingIsClosedException;
 import portfolioboss.exceptions.HoldingNotFoundException;
+import portfolioboss.exceptions.ListedStockNotFoundException;
 import portfolioboss.exceptions.TwsBusyException;
 import portfolioboss.exceptions.TwsUnavailableException;
 
@@ -53,7 +54,8 @@ class ApiErrorHandler extends ResponseEntityExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
     }
 
-    @ExceptionHandler({HoldingNotFoundException.class, CandidateNotFoundException.class})
+    @ExceptionHandler({HoldingNotFoundException.class, CandidateNotFoundException.class,
+            ListedStockNotFoundException.class})
     private ProblemDetail answerNotFound(RuntimeException exception) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
     }

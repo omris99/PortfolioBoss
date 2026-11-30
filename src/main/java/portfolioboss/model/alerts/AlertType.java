@@ -26,8 +26,11 @@ public enum AlertType {
     ABOVE_WEIGHT_LIMIT(15, ThresholdUnit.PERCENT),
     /** The holding has one of its warnings: a trade not entered, or entered wrong (ו). */
     TRADES_DONT_MATCH_IB,
-    /** A stock in the latest scan's short list — HOT, the analysts' target 15%+ above the price (ז). */
-    ENTERED_SHORT_LIST;
+    /**
+     * A stock among one of the Recommendations lists' recommendations of the latest download (ז; since
+     * RECOMMENDATIONS_FINVIZ_TODO.md's session 3ב, in place of the scan's short list).
+     */
+    BECAME_A_RECOMMENDATION;
 
     private final BigDecimal defaultThreshold;
     private final ThresholdUnit thresholdUnit;

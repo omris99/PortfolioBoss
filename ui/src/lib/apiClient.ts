@@ -7,7 +7,6 @@ import type {
   TradeRequest,
 } from '../types/portfolio';
 import type { AlertSetting } from '../types/alerts';
-import type { RecommendationAnalysisRun, ScanRun } from '../types/recommendations';
 import type { TaxConfirmationCorrectionRequest, TaxConfirmationsRequest } from '../types/taxes';
 
 /**
@@ -94,26 +93,13 @@ export async function analyzeHoldings(holdingIds: number[] | null): Promise<Anal
 }
 
 /**
- * The Recommendations page's paid analysis — `null`: the short list (the first 10 hot stocks) and then the code's pick;
- * a candidate's id: that one stock, with no new recommendation. Four web searches, one Claude call and Finnhub's figures
- * a stock. Answers once every stock is done (tens of seconds for the short list); the analyses and the pick come with the
- * next reload of the lists. 503 when a key is missing — for the short list, Finnhub's too —, 404 for a stock no longer
- * in the latest scan's lists.
+ * The paid analysis of one stock of the Recommendations lists (session 3א2): four web searches and one Claude call —
+ * about five cents. It counts for nothing in the recommendation. Answers once the stock is done; the analysis comes with
+ * the next reload of the lists. 503 when a key is missing, 404 for a stock no longer in any download.
  */
-export async function analyzeRecommendations(candidateId: number | null): Promise<RecommendationAnalysisRun> {
-  const body = candidateId === null ? {} : { candidateId };
-  const response = await sendRequest('POST', '/api/recommendations/analysis', body);
-  return (await response.json()) as RecommendationAnalysisRun;
-}
-
-/**
- * Asks for a new scan for hot stocks on demand: TWS must be open. Free (IB only); answers in about ten seconds, once the
- * scan is stored. Refused with 503 when TWS can't be read or no scan answered, and with 409 while another reading runs.
- * The body is `{}`: JSON only, so no other site can start one.
- */
-export async function scanAgain(): Promise<ScanRun> {
-  const response = await sendRequest('POST', '/api/scans', {});
-  return (await response.json()) as ScanRun;
+export async function analyzeListedStock(listedStockId: number): Promise<AnalysisRun> {
+  const response = await sendRequest('POST', '/api/recommendation-lists/analysis', { listedStockId });
+  return (await response.json()) as AnalysisRun;
 }
 
 /**

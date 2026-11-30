@@ -33,12 +33,14 @@ public class FinvizClient {
 
     private static final String TOKEN_KEY_NAME = "FINVIZ_TOKEN";
     /**
-     * Where a screen is exported, and the name of the token's parameter: the export as third-party libraries call it.
-     * Not seen before the subscription — session 0 checks both against the documentation of the Elite account, where the
-     * blog of 7.10.2026 points to a newer path ({@code /api/v1/screener-export-csv}).
+     * Where a screen is exported, and the name of the token's parameter, from the Elite account's documentation
+     * (29.11.2026). The older {@code export.ashx} still works but answers with a redirect, which a client that doesn't
+     * follow redirects reads as an empty answer.
      */
-    private static final String SCREEN_EXPORT_URL = "https://elite.finviz.com/export.ashx";
+    private static final String SCREEN_EXPORT_URL = "https://elite.finviz.com/export/screener";
     private static final String TOKEN_PARAMETER = "auth";
+    /** The export's {@code type}: stocks only, as in the Stock Screener. Without it, ETFs come too. */
+    private static final String STOCKS_ONLY = "stocks";
     /** Finviz's "Custom" view: the columns are the ones {@link #COLUMNS} names. */
     private static final String CUSTOM_VIEW = "151";
     /**
@@ -117,6 +119,7 @@ public class FinvizClient {
         try {
             return restClient.get()
                     .uri(SCREEN_EXPORT_URL, uriBuilder -> {
+                        uriBuilder.queryParam("type", STOCKS_ONLY);
                         uriBuilder.queryParam("v", CUSTOM_VIEW);
                         if (!filters.isEmpty()) {
                             uriBuilder.queryParam("f", filters);

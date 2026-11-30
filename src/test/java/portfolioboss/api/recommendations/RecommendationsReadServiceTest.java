@@ -79,7 +79,8 @@ import static org.assertj.core.api.Assertions.within;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
-@Import({PortfolioSyncService.class, RecommendationsReadService.class, ScanListsService.class})
+@Import({PortfolioSyncService.class, RecommendationsReadService.class, ScanListsService.class,
+        OpenHoldingsBesideTheStocks.class})
 class RecommendationsReadServiceTest {
 
     private static final String ACCOUNT = "U1234567";

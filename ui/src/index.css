@@ -56,6 +56,12 @@
   --color-highlight: #ffe94d;
 
   /*
+   * A recommended stock's row in the Recommendations lists, and its tags: the highlighter's yellow at a quarter of its
+   * strength (RECOMMENDATIONS_FINVIZ_TODO.md, session 3ג, the user's pick: "the whole row in pale yellow").
+   */
+  --color-recommended: rgba(255, 233, 77, 0.25);
+
+  /*
    * The Averaging calculator's box of what to know, under each holding's figures: a soft grey from top to bottom (the
    * user's pick, 2026-11-25), lighter than the table's head (`subtle`) so that it doesn't read as another header row. The
    * app's one gradient: everything else is flat.

@@ -96,7 +96,7 @@ class FinvizScreenerReaderTest {
 
         assertThat(stock.pe()).isNull();
         assertThat(stock.forwardPe()).isNull();
-        assertThat(stock.nextEarningsDate()).isNull();
+        assertThat(stock.latestOrNextEarningsDate()).isNull();
     }
 
     @Test
@@ -224,7 +224,7 @@ class FinvizScreenerReaderTest {
     }
 
     private EarningsDate earningsDateOf(String earningsDate) {
-        return READER.stocksIn(csvOfOneStockWith("Earnings Date", earningsDate)).getFirst().nextEarningsDate();
+        return READER.stocksIn(csvOfOneStockWith("Earnings Date", earningsDate)).getFirst().latestOrNextEarningsDate();
     }
 
     /** The header after "Ticker" and "Company", for a row written by hand. */

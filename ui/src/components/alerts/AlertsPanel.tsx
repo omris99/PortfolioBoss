@@ -8,9 +8,14 @@ import { useCurrentMinute } from '../topBar/useCurrentMinute';
 import { ALERT_GROUPS, ALERTS_SHOWN_PER_GROUP, alertsOfGroup, type AlertGroupWords } from './alertGroups';
 import { alertTimeText } from './alertTime';
 
-/** A holding's alert opens its drawer; a scanned stock's, the Recommendations page. */
+/**
+ * A holding's alert opens its drawer; a stock's of the Recommendations lists, its drawer there, by its symbol — the
+ * page alone once the stock has left the lists.
+ */
 function addressOf(alert: Alert): string {
-  return alert.holdingId === null ? '/recommendations' : `/positions/${alert.holdingId}`;
+  return alert.holdingId === null
+    ? `/recommendations/${encodeURIComponent(alert.symbol)}`
+    : `/positions/${alert.holdingId}`;
 }
 
 /**
@@ -112,7 +117,7 @@ function NoAlertsYet() {
 
 /**
  * What the bell opens (round 6, the design system's AlertsPanel): "Alerts", how many are new and ⚙ for the settings,
- * then the alerts of the types turned on in two groups — Your holdings, then The short list —, each the newest first. At
+ * then the alerts of the types turned on in two groups — Your holdings, then Recommendations —, each the newest first. At
  * most 600px tall (or the window less 80px): only the groups scroll.
  *
  * @param newAlertIds the alerts not seen yet when the bell was opened — opening marked them seen, but they stay new until

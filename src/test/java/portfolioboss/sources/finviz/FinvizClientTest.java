@@ -26,14 +26,13 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 /**
  * The export of a screen against a fake Finviz: {@code MockRestServiceServer} answers the client's requests itself, so
- * nothing reaches the network. The address and the token's parameter are the ones the client expects before the
- * subscription (RECOMMENDATIONS_FINVIZ_TODO.md, session 0 checks them). The token is in the address, so every failure is
- * checked not to carry it.
+ * nothing reaches the network. The address and the token's parameter are the ones of the Elite account's documentation
+ * (29.11.2026). The token is in the address, so every failure is checked not to carry it.
  */
 class FinvizClientTest {
 
     private static final String TEST_TOKEN = "finviz-test-token";
-    private static final String EXPORT_URL = "https://elite.finviz.com/export.ashx";
+    private static final String EXPORT_URL = "https://elite.finviz.com/export/screener";
     private static final String A_SCREEN = "\"Ticker\"\n\"ABCD\"\n";
 
     private final RestClient.Builder restClientBuilder = RestClient.builder();
@@ -44,6 +43,7 @@ class FinvizClientTest {
     void asksForTheScreenWithItsFiltersOrderColumnsAndToken() {
         fakeFinviz.expect(requestTo(startsWith(EXPORT_URL + "?")))
                 .andExpect(method(HttpMethod.GET))
+                .andExpect(queryParam("type", "stocks"))
                 .andExpect(queryParam("v", "151"))
                 .andExpect(queryParam("f", "cap_smallover,fa_pe_o50"))
                 .andExpect(queryParam("o", "-sales5years"))

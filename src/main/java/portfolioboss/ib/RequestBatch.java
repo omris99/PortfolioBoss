@@ -16,6 +16,11 @@ import java.util.concurrent.TimeUnit;
  * many contracts —, each for one key (a scan code, a contract id), each answered with any number of answers and then an
  * end: its own end callback, or an error. The answers arrive on the reader thread while the startup thread waits, and on
  * a timeout reads what came so far — hence the concurrent collections.
+ * <p>
+ * A batch can be sent more than once on the same connection — the holdings' contract details after the scan's, the daily
+ * closes in rounds —, and each send counts its own requests: a request of an earlier send that ends late, during a later
+ * send's wait, counts for its own send only. With one count for every send, the scan's late contract details ended the
+ * holdings' wait before any of the holdings' own requests had ended (the live check of 2026-11-26: "0 of 7").
  *
  * @param <Key>    what each request asks about: a scan code, a contract id
  * @param <Answer> one answer to a request: a scan's row, a contract's details, a daily close
@@ -32,7 +37,10 @@ class RequestBatch<Key, Answer> {
     private final Map<Integer, Key> keyByRequestId = new ConcurrentHashMap<>();
     private final Map<Integer, List<Answer>> answersByRequestId = new ConcurrentHashMap<>();
     private final Set<Integer> finishedRequestIds = ConcurrentHashMap.newKeySet();
-    private volatile CountDownLatch requestsNotFinished = new CountDownLatch(0);
+    /** Under each request id, the count of its own send's requests not ended yet: a request counts down only that one. */
+    private final Map<Integer, CountDownLatch> requestsOfItsSendNotFinishedByRequestId = new ConcurrentHashMap<>();
+    /** The latest send's count: what {@link #awaitAllFinished} waits on. */
+    private volatile CountDownLatch requestsOfTheLatestSendNotFinished = new CountDownLatch(0);
 
     protected RequestBatch(String whatEachRequestReads, int firstRequestId) {
         this.whatEachRequestReads = whatEachRequestReads;
@@ -42,18 +50,21 @@ class RequestBatch<Key, Answer> {
     /**
      * Called before the requests go out: gives each key a request id of its own, counting up in the order given, and
      * returns them — request id to key — for the requests to be sent with. Called again on the same connection (the
-     * holdings' contract details after the scan's), it counts on from the last id, and the wait is for the new requests
-     * only; the answers of the earlier ones are kept.
+     * holdings' contract details after the scan's, the next round of daily closes), it counts on from the last id, and
+     * the wait is for the new requests only — an earlier request that ends now counts for its own send —; the answers
+     * of the earlier ones are kept.
      */
     protected Map<Integer, Key> expect(Collection<Key> keys) {
+        CountDownLatch requestsOfThisSendNotFinished = new CountDownLatch(keys.size());
         Map<Integer, Key> keyByNewRequestId = new LinkedHashMap<>();
         for (Key key : keys) {
             int requestId = nextRequestId++;
             keyByNewRequestId.put(requestId, key);
-            keyByRequestId.put(requestId, key);
+            requestsOfItsSendNotFinishedByRequestId.put(requestId, requestsOfThisSendNotFinished);
             answersByRequestId.put(requestId, Collections.synchronizedList(new ArrayList<>()));
+            keyByRequestId.put(requestId, key);
         }
-        requestsNotFinished = new CountDownLatch(keys.size());
+        requestsOfTheLatestSendNotFinished = requestsOfThisSendNotFinished;
         return keyByNewRequestId;
     }
 
@@ -70,10 +81,13 @@ class RequestBatch<Key, Answer> {
         }
     }
 
-    /** Counts a request down once; {@code true} only the first time, and only for a request of this batch. */
+    /**
+     * Counts a request down once, in its own send's count; {@code true} only the first time, and only for a request of
+     * this batch.
+     */
     protected boolean finish(int requestId) {
         if (keyByRequestId.containsKey(requestId) && finishedRequestIds.add(requestId)) {
-            requestsNotFinished.countDown();
+            requestsOfItsSendNotFinishedByRequestId.get(requestId).countDown();
             return true;
         }
         return false;
@@ -96,9 +110,12 @@ class RequestBatch<Key, Answer> {
         return true;
     }
 
-    /** Blocks until every request has ended — with its answers or with an error — or the timeout elapses. */
+    /**
+     * Blocks until every request of the latest send has ended — with its answers or with an error — or the timeout
+     * elapses.
+     */
     protected boolean awaitAllFinished(long timeout, TimeUnit unit) throws InterruptedException {
-        return requestsNotFinished.await(timeout, unit);
+        return requestsOfTheLatestSendNotFinished.await(timeout, unit);
     }
 
     /**

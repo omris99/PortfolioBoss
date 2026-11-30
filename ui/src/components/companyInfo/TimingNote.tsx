@@ -96,8 +96,7 @@ export function NextEarningsDate({
   if (companyInfo === null) return <Hint text="No company figures yet">{EMPTY_VALUE}</Hint>;
   const earningsDate = companyInfo.nextEarningsDate;
   if (earningsDate === null) {
-    const hint = `No report in the next four months, as far as ${companyInfo.answeredBy} knows`;
-    return <Hint text={hint}>{EMPTY_VALUE}</Hint>;
+    return <Hint text="No report in the next four months">{EMPTY_VALUE}</Hint>;
   }
   const date = <Hint text={earningsText(earningsDate)}>{formatDate(earningsDate.date)}</Hint>;
   if (!companyInfo.reportsWithin14Days) return date;

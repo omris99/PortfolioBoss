@@ -18,6 +18,7 @@ import portfolioboss.exceptions.CandidateNotFoundException;
 import portfolioboss.sources.CompanyFiguresSource;
 import portfolioboss.sources.SourcesInOrder;
 import portfolioboss.sources.Stock;
+import portfolioboss.sources.finnhub.NextEarningsDateFromFinnhub;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -52,6 +53,7 @@ public class RecommendationAnalysisService {
 
     private final AiKeys aiKeys;
     private final SourcesInOrder<Stock> companyFigures;
+    private final NextEarningsDateFromFinnhub nextEarningsDateFromFinnhub;
     private final StockAnalysisPipeline stockAnalysisPipeline;
     private final ScanListsService scanListsService;
     private final StockAnalysisRepository stockAnalysisRepository;
@@ -61,12 +63,14 @@ public class RecommendationAnalysisService {
      * @param companyFiguresSources every source of the company figures, in their {@code @Order} — Spring hands them so
      */
     public RecommendationAnalysisService(AiKeys aiKeys, List<CompanyFiguresSource> companyFiguresSources,
+                                         NextEarningsDateFromFinnhub nextEarningsDateFromFinnhub,
                                          StockAnalysisPipeline stockAnalysisPipeline,
                                          ScanListsService scanListsService,
                                          StockAnalysisRepository stockAnalysisRepository,
                                          InvestmentRecommendationRepository investmentRecommendationRepository) {
         this.aiKeys = aiKeys;
         this.companyFigures = new SourcesInOrder<>("company figures", companyFiguresSources);
+        this.nextEarningsDateFromFinnhub = nextEarningsDateFromFinnhub;
         this.stockAnalysisPipeline = stockAnalysisPipeline;
         this.scanListsService = scanListsService;
         this.stockAnalysisRepository = stockAnalysisRepository;
@@ -150,7 +154,8 @@ public class RecommendationAnalysisService {
 
     /**
      * By symbol; never throws. Without a source connected, or when no source answers for a stock, the stock is analyzed
-     * all the same, without its company figures — and can't be picked.
+     * all the same, without its company figures — and can't be picked. The next report is Finnhub's, since Finviz shows
+     * the latest report until it shows the next one ({@link NextEarningsDateFromFinnhub}).
      */
     private Map<String, Stock> companyFiguresOf(List<CandidateWithItsList> candidates, LocalDate today) {
         if (!companyFigures.isAnySourceConnected()) {
@@ -159,7 +164,8 @@ public class RecommendationAnalysisService {
         List<String> symbols = candidates.stream()
                 .map(candidateWithItsList -> candidateWithItsList.candidate().symbol())
                 .toList();
-        return companyFigures.answersFor(symbols, today);
+        Map<String, Stock> companyFiguresBySymbol = companyFigures.answersFor(symbols, today);
+        return nextEarningsDateFromFinnhub.addToStocksAnsweredByOtherSources(companyFiguresBySymbol, today);
     }
 
     /**

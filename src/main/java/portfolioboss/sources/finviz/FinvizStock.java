@@ -16,7 +16,8 @@ import portfolioboss.sources.EarningsDate;
  * @param priceToBook                          the price against the book value per share
  * @param salesGrowthQuarterOverQuarterPercent the latest quarter's sales against the same quarter a year before
  * @param debtToEquity                         the total debt divided by the equity
- * @param nextEarningsDate                     {@code null} when Finviz knows no date
+ * @param latestOrNextEarningsDate             the report Finviz shows: the latest one, until it shows the next — not
+ *                                             always ahead; {@code null} when Finviz knows no date
  * @param analystTargetPrice                   the analysts' average price target; {@code null} also when the column
  *                                             isn't in the CSV
  * @param analystRecommendation                the analysts' average rating, from 1 (strong buy) to 5 (strong sell);
@@ -43,7 +44,7 @@ public record FinvizStock(
         Double operatingMarginPercent,
         Double netProfitMarginPercent,
         Double debtToEquity,
-        EarningsDate nextEarningsDate,
+        EarningsDate latestOrNextEarningsDate,
         Double analystTargetPrice,
         Double analystRecommendation) {
 }

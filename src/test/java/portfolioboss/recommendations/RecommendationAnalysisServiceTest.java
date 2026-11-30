@@ -34,6 +34,7 @@ import portfolioboss.model.marketdata.RiskSign;
 import portfolioboss.sources.CompanyFacts;
 import portfolioboss.sources.finnhub.FinnhubClient;
 import portfolioboss.sources.finnhub.FinnhubCompanyFigures;
+import portfolioboss.sources.finnhub.NextEarningsDateFromFinnhub;
 import portfolioboss.sources.finviz.FinvizClient;
 import portfolioboss.sources.finviz.FinvizCompanyFigures;
 import portfolioboss.sources.Stock;
@@ -82,7 +83,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
 @Import({RecommendationAnalysisService.class, ScanListsService.class, StockAnalysisPipeline.class,
-        PortfolioSyncService.class, FinvizCompanyFigures.class, FinnhubCompanyFigures.class})
+        PortfolioSyncService.class, FinvizCompanyFigures.class, FinnhubCompanyFigures.class,
+        NextEarningsDateFromFinnhub.class})
 class RecommendationAnalysisServiceTest {
 
     private static final Instant SCANNED_AT = Instant.parse("2026-05-08T21:00:00Z");

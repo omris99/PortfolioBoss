@@ -9,7 +9,7 @@ import java.time.format.DateTimeFormatter;
  */
 public final class AppMetadata {
 
-    public static final String VERSION = "0.42.0";
+    public static final String VERSION = "0.43.0";
     public static final String APP_NAME = "PortfolioBoss";
 
     private static final String STARTUP_TIME = LocalDateTime.now().format(DateTimeFormatter.ofPattern("ddMMyyyyHHmm"));
@@ -30,6 +30,24 @@ public final class AppMetadata {
 
 /*
  * Changelog:
+ * VERSION 0.43.0: [Recommendations from Finviz's three lists]
+ * FinvizClient: exports from the address of Finviz Elite's documentation, export/screener with type=stocks; export.ashx answered with a redirect, read as empty.
+ * NextEarningsDateFromFinnhub: Finviz's Earnings Date is the latest report until it shows the next, so a stock Finviz answered for gets its next report from Finnhub's calendar.
+ * RecommendationListSorter: each list in the user's order, sales growth over 5 years highest first, slow growth by PEG lowest first; a value stock without a P/B or above 1.2 leaves.
+ * RecommendationListPicker: up to three recommendations per list, the first down its order that pass its own threshold and Finviz's analysts' target 15% or more above the price.
+ * RecommendationListsDownloadService: stores only each list's first 40 after the sort, and its recommendations with their place, so the measurement knows what was recommended that day.
+ * V22 and V23: listed_stock's place among the recommendations, each screen's stock count, and stock_analysis.listed_stock_id, exactly one stock per analysis.
+ * GET /api/recommendation-lists: the latest lists, each stock with its momentum, company risks, analysts' upside, who holds it and the holdings it moves with.
+ * Rules in words: each list's screen filters, order and recommendation rule are written in Java beside their numbers (FinvizFilter, RuleInWords), each stock with its checks.
+ * POST /api/recommendation-lists/analysis: the paid analysis of one listed stock, Tavily and Claude, stored with its row and counting for nothing in the recommendation.
+ * Alerts: BECAME_A_RECOMMENDATION replaces ENTERED_SHORT_LIST, one per list a stock is recommended in; V24 deletes the old kind's rows; the bell's group is Recommendations.
+ * SyncService: announces the sync after the lists' contracts are stored, so a stock recommended in this sync's download gets its alert in the same sync, not the next.
+ * Recommendations page: rebuilt on the three lists, a download line, a card of up to three picks per list, and each list's table with its picks bold on pale yellow and Analyze per row.
+ * Listed stock drawer at /recommendations/<symbol>: a part per list with the place, the recommendation and its checks, then Momentum, Analysts and news, Company and If I buy.
+ * The old Recommendations page's UI is removed: Hot, Too hot, Correcting, Scan again and Analyze and recommend; their endpoints stay until a cleanup.
+ * CompanyPanel: when Finviz answered, the revenue row reads "Sales this quarter against a year ago", since Finviz has no growth over 12 months.
+ * RequestBatch: each send counts its own requests, so a late answer of an earlier send no longer ends the next send's wait early (the holdings' "0 of 7").
+ *
  * VERSION 0.42.0: [Finviz first, a socket per kind of data]
  * sources: a new package of sockets (DataSource, StockDataSource, CompanyFiguresSource) and a folder per source, sources/finviz and sources/finnhub, in place of stocks.
  * SourcesInOrder: asks the sources of one kind of data in their @Order, Finviz first; one that is off, fails or doesn't know a stock passes it on, a whole stock at a time.
