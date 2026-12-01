@@ -33,8 +33,7 @@ public record AnalystTargetCalculator(List<AnalystPriceTarget> targets, Double l
     /** The least upside a pick needs: "a rise of at least 15% by the analysts" (decision 14). An opening number. */
     private static final double LEAST_UPSIDE_PERCENT = 15;
     /**
-     * So that exactly 15% counts despite floating-point rounding — $115 against $100 is 14.999999999999991% —, as in
-     * {@code HotStockCalculator}.
+     * So that exactly 15% counts despite floating-point rounding — $115 against $100 is 14.999999999999991%.
      */
     private static final double ROUNDING_TOLERANCE = 1e-9;
 

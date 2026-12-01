@@ -4,9 +4,8 @@ import com.ib.client.Contract;
 import com.ib.client.EClientSocket;
 import com.ib.client.EJavaSignal;
 import com.ib.client.EReader;
-import com.ib.client.ScannerSubscription;
-import com.ib.client.TagValue;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -83,52 +82,9 @@ public class IbGateway {
         return wrapper.snapshot();
     }
 
-    // ── the scans for hot stocks ────────────────────────────────────────────────────────────────
-
-    /**
-     * Asks IB for the stocks that rose most over the last 3 and 6 months, with the filters of {@link HotStockScan}. A
-     * scan answers with up to 50 rows and would then keep updating them; the wrapper cancels each one once its first
-     * answer has ended — one picture, not a subscription, a read like the portfolio.
-     */
-    public void requestHotStockScans() {
-        Map<Integer, String> scanCodeByRequestId = wrapper.scanRequests().expect(HotStockScan.SCAN_CODES);
-        System.out.println("[ib] scanning for hot stocks: " + String.join(", ", HotStockScan.SCAN_CODES));
-        scanCodeByRequestId.forEach((requestId, scanCode) -> client.reqScannerSubscription(
-                requestId, scannerSubscriptionOf(scanCode), null, hotStockScanFilters()));
-    }
-
-    /** Blocks until every scan has ended, or the timeout elapses. */
-    public boolean awaitScans(long timeout, TimeUnit unit) throws InterruptedException {
-        return wrapper.scanRequests().awaitAllFinished(timeout, unit);
-    }
-
-    /** Every row of every scan that has ended with at least one. */
-    public List<ScanRow> scanRows() {
-        return wrapper.scanRequests().answersOfFinishedRequests().values().stream()
-                .flatMap(List::stream)
-                .toList();
-    }
-
-    private ScannerSubscription scannerSubscriptionOf(String scanCode) {
-        ScannerSubscription subscription = new ScannerSubscription();
-        subscription.instrument(HotStockScan.INSTRUMENT);
-        subscription.locationCode(HotStockScan.LOCATION);
-        subscription.stockTypeFilter(HotStockScan.STOCK_TYPE);
-        subscription.scanCode(scanCode);
-        subscription.numberOfRows(HotStockScan.MOST_ROWS_PER_SCAN);
-        return subscription;
-    }
-
-    private List<TagValue> hotStockScanFilters() {
-        return List.of(
-                new TagValue("priceAbove", String.valueOf(HotStockScan.LOWEST_PRICE_DOLLARS)),
-                new TagValue("marketCapAbove1e6", String.valueOf(HotStockScan.LOWEST_MARKET_CAP_MILLIONS)),
-                new TagValue("avgVolumeAbove", String.valueOf(HotStockScan.LOWEST_AVERAGE_DAILY_VOLUME)));
-    }
-
     // ── contract details ────────────────────────────────────────────────────────────────────────
 
-    /** Asks IB for the contract details of each stock — its exchange, name and sector —, one request per contract. */
+    /** Asks IB for the contract details of each holding — its exchange, name and sector —, one request per contract. */
     public void requestContractDetails(Collection<Integer> conIds) {
         Map<Integer, Integer> conIdByRequestId = wrapper.contractDetailsRequests().expect(conIds);
         System.out.printf("[ib] requesting the contract details of %d stocks%n", conIds.size());
@@ -136,11 +92,12 @@ public class IbGateway {
     }
 
     /**
-     * Blocks until every contract-details request of the latest send has ended — the holdings' after the scan's —, or
-     * the timeout elapses.
+     * Blocks while IB keeps answering: until every contract-details request of the latest send has ended, or no
+     * request has ended for {@code longestSilence}, or {@code longestWait} has passed. {@code true} when every request
+     * of the latest send has ended.
      */
-    public boolean awaitContractDetails(long timeout, TimeUnit unit) throws InterruptedException {
-        return wrapper.contractDetailsRequests().awaitAllFinished(timeout, unit);
+    public boolean awaitContractDetails(Duration longestSilence, Duration longestWait) throws InterruptedException {
+        return wrapper.contractDetailsRequests().awaitWhileIbKeepsAnswering(longestSilence, longestWait);
     }
 
     /** By contract id, the contract details that came; asked by contract id, IB answers with that one contract. */
@@ -163,9 +120,12 @@ public class IbGateway {
         symbolByRequestId.forEach((requestId, symbol) -> client.reqContractDetails(requestId, contractOf(symbol)));
     }
 
-    /** Blocks until every contract request by symbol has ended, or the timeout elapses. */
-    public boolean awaitContractsBySymbol(long timeout, TimeUnit unit) throws InterruptedException {
-        return wrapper.contractDetailsBySymbolRequests().awaitAllFinished(timeout, unit);
+    /**
+     * Blocks while IB keeps answering: until every contract request by symbol has ended, or none has ended for
+     * {@code longestSilence}, or {@code longestWait} has passed. {@code true} when every request has ended.
+     */
+    public boolean awaitContractsBySymbol(Duration longestSilence, Duration longestWait) throws InterruptedException {
+        return wrapper.contractDetailsBySymbolRequests().awaitWhileIbKeepsAnswering(longestSilence, longestWait);
     }
 
     /**

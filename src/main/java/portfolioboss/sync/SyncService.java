@@ -2,7 +2,6 @@ package portfolioboss.sync;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
-import portfolioboss.calculation.recommendations.ScanSchedule;
 import portfolioboss.exceptions.TwsBusyException;
 import portfolioboss.exceptions.TwsUnavailableException;
 import portfolioboss.ib.Holding;
@@ -22,7 +21,6 @@ import portfolioboss.tax.SettlementDayRatesService;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,9 +29,8 @@ import java.util.Map;
  * One sync from TWS, the same for its two callers — {@code ./run.sh}'s startup and the Sync now button
  * (MY_HOLDINGS_TODO.md, session 5א): the Recommendations page's lists from Finviz once a trading day
  * ({@link RecommendationListsDownloadService}, RECOMMENDATIONS_FINVIZ_TODO.md, session 2) — before TWS, so that the same
- * connection finds their stocks —, whether a scan is due, then the reading from TWS through {@link TwsReader} — the
- * portfolio, the scan when due, the holdings' contract details and Dow Jones targets, the contracts of the lists' stocks,
- * the daily closes —, then the
+ * connection finds their stocks —, then the reading from TWS through {@link TwsReader} — the portfolio, the holdings'
+ * contract details and Dow Jones targets, the contracts of the lists' stocks, the daily closes —, then the
  * company figures of the holdings in dollars (Finviz first, then Finnhub: RECOMMENDATIONS_FINVIZ_TODO.md, decision 9),
  * then all of it stored in one transaction
  * ({@link PortfolioSyncService}), then the contracts found for the lists' stocks, then a {@link PortfolioSyncedEvent} for
@@ -50,9 +47,6 @@ import java.util.Map;
 @Service
 public class SyncService {
 
-    /** A time in the console, in the local time zone: "26.10 22:00". */
-    private static final DateTimeFormatter CONSOLE_TIME_FORMAT =
-            DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(ZoneId.systemDefault());
     /**
      * The company figures are asked for only about holdings in dollars: on a foreign exchange IB's symbol is not
      * Finviz's or Finnhub's, and may belong to another, American company (MY_HOLDINGS_TODO.md, decision 10).
@@ -100,7 +94,7 @@ public class SyncService {
      */
     public void syncAtStartup() throws InterruptedException {
         ListedStocksToRead listedStocksToRead = downloadTheListsWhenDue();
-        TwsReading reading = twsReader.readPortfolio(isScanDue(), listedStocksToRead.symbolsToFind(),
+        TwsReading reading = twsReader.readPortfolio(listedStocksToRead.symbolsToFind(),
                 listedStocksToRead.conIdsToReadClosesOf());
         if (reading == null) {
             // TwsReader already printed why.
@@ -126,7 +120,7 @@ public class SyncService {
      */
     public PortfolioSnapshot syncNow() throws InterruptedException {
         ListedStocksToRead listedStocksToRead = downloadTheListsWhenDue();
-        TwsReading reading = twsReader.readPortfolioUnlessBusy(isScanDue(), listedStocksToRead.symbolsToFind(),
+        TwsReading reading = twsReader.readPortfolioUnlessBusy(listedStocksToRead.symbolsToFind(),
                 listedStocksToRead.conIdsToReadClosesOf());
         storeWithCompanyFigures(reading);
         storeTheContractsOfTheListedStocks(listedStocksToRead, reading);
@@ -140,7 +134,7 @@ public class SyncService {
 
     /**
      * Before TWS: the lists from Finviz when a download is due — never failing the sync —, then what the reading asks IB
-     * for them: the symbols without a contract and the closes, once a trading day, Finviz connected or not.
+     * for them: the symbols without a contract on every sync, and the closes once a trading day, Finviz connected or not.
      */
     private ListedStocksToRead downloadTheListsWhenDue() {
         Instant now = Instant.now();
@@ -150,8 +144,8 @@ public class SyncService {
 
     /**
      * After the store, which holds their closes: the contracts found for the lists' symbols, and when their closes were
-     * read. A failure is printed and the sync, already stored, goes on: the next sync after the next US market close
-     * reads them again.
+     * read. A failure is printed and the sync, already stored, goes on: the next sync asks for the symbols again, and
+     * reads the closes again when they were due.
      */
     private void storeTheContractsOfTheListedStocks(ListedStocksToRead listedStocksRead, TwsReading reading) {
         try {
@@ -160,19 +154,6 @@ public class SyncService {
         } catch (RuntimeException e) {
             System.err.println("[db error] could not store the contracts of the lists' stocks: " + e.getMessage());
         }
-    }
-
-    /** Once a trading day ({@link ScanSchedule}); when it is not due yet, says why. */
-    private boolean isScanDue() {
-        Instant lastScannedAt = portfolioSyncService.lastScannedAt().orElse(null);
-        ScanSchedule scanSchedule = new ScanSchedule(lastScannedAt, Instant.now());
-        boolean scanDue = scanSchedule.isScanDue();
-        if (!scanDue) {
-            System.out.println("[ib] scan skipped: the last scan, at " + CONSOLE_TIME_FORMAT.format(lastScannedAt)
-                    + ", came after the latest US market close, at "
-                    + CONSOLE_TIME_FORMAT.format(scanSchedule.latestMarketClose()));
-        }
-        return scanDue;
     }
 
     /** After the connection to TWS has closed: the company figures, then everything stored together. */

@@ -1,10 +1,10 @@
 package portfolioboss.model.marketdata;
 
 /**
- * The five risk signs of a stock the recommendation may pick (RECOMMENDATIONS_TODO.md, decision 5), worked out by
- * {@code calculation.recommendations.RecommendationCandidate}. Each has a weight of its own in {@code calculation.recommendations.RecommendationCalculator}:
- * a stock whose signs weigh more than 2 together is not picked. The limits and the weights are opening numbers, for the
- * measurement to test. The order of the constants is the order they are listed in. The names are JSON values.
+ * The five risk signs of a stock — a holding's, or a stock of the Recommendations lists' (its "company risks") —
+ * (RECOMMENDATIONS_TODO.md, decision 5), worked out by {@code calculation.marketdata.RiskSignsCalculator}. Shown, never
+ * counted: the lists' recommendations don't weigh them (the old page's pick did). The limits are opening numbers. The
+ * order of the constants is the order they are listed in. The names are JSON values.
  */
 public enum RiskSign {
     /** A net margin below 0 over the last 12 months: the company loses money (Finnhub). */

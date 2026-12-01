@@ -29,7 +29,7 @@ import java.util.stream.Collectors;
  *
  * <p>Changed here: the {@code detail} of a failed {@code @Valid} — Spring's own is just "Invalid request content.",
  * which doesn't say which field was wrong —, the answers to TWS's two failures, the same for every endpoint that
- * reads TWS (Scan again, Sync now), with the user's message as the {@code detail}, and the answers to the paid
+ * reads TWS (Sync now), with the user's message as the {@code detail}, and the answers to the paid
  * analyses' refusals (a key missing, an id not found, a closed holding). The services behind the endpoints throw the
  * app's own exceptions and know nothing of HTTP; the status of each is decided here.
  */

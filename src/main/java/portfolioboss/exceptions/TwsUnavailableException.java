@@ -1,9 +1,9 @@
 package portfolioboss.exceptions;
 
 /**
- * TWS could not be read: no socket, the connection refused, no portfolio in time, or no scan answered.
+ * TWS could not be read: no socket, the connection refused, or no portfolio in time.
  *
- * <p>The message is the user's — what the Scan again and Sync now buttons show, answered with 503
+ * <p>The message is the user's — what the Sync now button shows, answered with 503
  * ({@code api.ApiErrorHandler}); {@link #reason()} is the console's, with the detail.
  */
 public class TwsUnavailableException extends RuntimeException {

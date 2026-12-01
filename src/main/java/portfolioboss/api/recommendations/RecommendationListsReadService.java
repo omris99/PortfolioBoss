@@ -54,7 +54,7 @@ import java.util.stream.Collectors;
  * list in its order ({@link RecommendationListSorter}), its recommendations as the download stored them, and beside each
  * stock what is worked out on this read — its momentum from the stored closes, its company risks from the screen's
  * figures, the analysts' target against the price, who holds it already and the holdings it moves with. It reads only
- * the database; the old page's scan is {@link RecommendationsReadService}'s.
+ * the database.
  */
 @Service
 public class RecommendationListsReadService {

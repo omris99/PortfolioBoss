@@ -450,7 +450,7 @@ class PortfolioReadServiceTest {
         LocalDate syncDate = FIRST_RUN.atZone(ZoneId.systemDefault()).toLocalDate();
         TwsReading reading = new TwsReading(
                 snapshotOf(FIRST_RUN, 100_000.0, 25_000.0, apple(10, 150.0), microsoft(5, 300.0)),
-                Map.of(APPLE_CON_ID, risingCloses(0.003), Benchmark.SPY_CON_ID, risingCloses(0.001)), null, Map.of(),
+                Map.of(APPLE_CON_ID, risingCloses(0.003), Benchmark.SPY_CON_ID, risingCloses(0.001)), Map.of(),
                 Map.of(APPLE_CON_ID, List.of(priceTargetOf("Firm A", 250.0), priceTargetOf("Firm B", 240.0),
                         priceTargetOf("Firm C", 230.0))));
         Stock appleFinnhubData = new Stock("AAPL", new EarningsDate(syncDate.plusDays(10), "amc"),
@@ -485,7 +485,7 @@ class PortfolioReadServiceTest {
     @Test
     void aHoldingFinnhubGaveNoFiguresForHasNoRiskSigns() {
         TwsReading reading = new TwsReading(snapshotOf(FIRST_RUN, 100_000.0, 25_000.0, apple(10, 150.0)),
-                Map.of(APPLE_CON_ID, risingCloses(0.003)), null, Map.of(), Map.of());
+                Map.of(APPLE_CON_ID, risingCloses(0.003)), Map.of(), Map.of());
         Stock withoutFigures = new Stock("AAPL", null, new CompanyFacts(null, null, null, null), "Finnhub");
         syncService.sync(reading, Map.of(APPLE_CON_ID, withoutFigures));
 

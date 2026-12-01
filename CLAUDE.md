@@ -89,8 +89,9 @@ account; IB's scanner filter for it was refused, Finnhub's targets are paid), th
 of them, and the short list is the first 10 HOT stocks whose **median** target (each firm's latest of half a year, 3
 firms at least) is 15%+ above the last close. Session 4ב is built (437 tests, the UI build) and was checked live on
 2026-10-29: `./run.sh` applied V12 (after a backup) and its scan read 2,022 targets for 69 of the 71 stocks found, a full
-run from the page picked three, and the page was checked in the browser. Session 5 (the measurement) comes after, once a
-month of prices has passed since the first picks (from about 2026-11-27).
+run from the page picked three, and the page was checked in the browser. Session 5 (the measurement) was to come after,
+once a month of prices had passed since the first picks — the page was replaced by the Finviz lists first (below), and
+its code was deleted on 2026-12-01; its tables stay as history.
 
 [MY_HOLDINGS_TODO.md](implementation-plans/MY_HOLDINGS_TODO.md) (2026-11-02) is the current plan: what the holdings themselves still lack
 against TODO.md's six principles — in the weeks before, a scanned stock got more data than a holding. In order: how much a
@@ -232,19 +233,28 @@ above the price (`RecommendationListPicker`); **the momentum and the company ris
 over "momentum counts in the pick"), a stock held or in two lists can be recommended; `GET /api/recommendation-lists`; the
 paid analysis of a listed stock (V23, `POST /api/recommendation-lists/analysis`), counting for nothing in the pick; the
 alert `BECAME_A_RECOMMENDATION` in place of the short list's (V24); and the page with its drawer, drawn in Claude Design
-first and browser-checked by him on the demo database. The old page's UI is gone; its Java (the scan in the sync,
-`GET /api/recommendations`, Scan again, Analyze & recommend) stays until a cleanup session. Next: a backup, the first
-`./run.sh` with the token (it applies V21–V24 at once), the page on the real lists, then the cleanup.
+first and browser-checked by him on the demo database. The first `./run.sh` with the token (2026-11-30, after the backup
+`portfolioboss-2026-11-30.sql.gz`) applied V21–V24 — **the real database is on V24** — and he checked the page on the real
+lists. Its contracts by symbol came short: 40 of 112 in that run, and on the morning of **2026-12-01** 29 of 72 — the
+value list none, the holdings' contract details none: IB answered contract details about one a second that morning,
+one after another, and the old scan's 73 were queued first (a manual check without them found 112 of 113 in 18
+seconds). So, the same day (his OK): **a symbol without a contract is asked for on every sync**, not once a trading day
+(`ListedStocksToRead.readsTheClosesOfEveryStock` — the closes of every stock stay once a trading day), **the contract
+details are waited for while IB keeps answering** (`RequestBatch.awaitWhileIbKeepsAnswering`: until every request has
+ended, or none has for 15 seconds, or 3 minutes), and **the cleanup** — the old page's whole Java deleted, the scan for
+hot stocks in the sync, `GET /api/recommendations`, `POST /api/recommendations/analysis` and `POST /api/scans` with it
+(his words: no dead code); its tables (`scan`, `scan_candidate`, `investment_recommendation`, the analyses of scanned
+stocks) stay as history, unmapped, and `ScanSchedule` became `TradingDaySchedule`. Not checked live yet.
 
 ## Hard invariant: read-only
 
 PortfolioBoss reads the account and **never places, modifies, or cancels an order**. `IbGateway`
 deliberately exposes no order-placement method, and `PortfolioWrapper` overrides only the
-account-reading callbacks, for the momentum the daily-bar ones (`historicalData` / `historicalDataEnd`), and for the
-Recommendations page the scanner's (`scannerData` / `scannerDataEnd`), the contract details' (`contractDetails` /
-`contractDetailsEnd`) and Dow Jones's headlines' (`historicalNews` / `historicalNewsEnd`) — reads too: `IbGateway` sends
-`reqScannerSubscription` and, after the scan's first answer, `cancelScannerSubscription`, `reqContractDetails` and
-`reqHistoricalNews`. Do not add `placeOrder`, `cancelOrder`, or order-related `EWrapper`
+account-reading callbacks, for the momentum the daily-bar ones (`historicalData` / `historicalDataEnd`), and the
+contract details' (`contractDetails` / `contractDetailsEnd`) and Dow Jones's headlines' (`historicalNews` /
+`historicalNewsEnd`) — reads too: `IbGateway` sends `reqContractDetails` and `reqHistoricalNews`. (The old
+Recommendations page's scanner — `reqScannerSubscription`, `cancelScannerSubscription` and its two callbacks — was
+deleted on 2026-12-01.) Do not add `placeOrder`, `cancelOrder`, or order-related `EWrapper`
 callbacks — if a task seems to need them, it is the wrong project. The drawer's Weight tab and the Averaging calculator
 say how many shares to sell or buy, and that is all they do: calculations on screen that send nothing anywhere and save
 nothing. Likewise
@@ -253,24 +263,22 @@ nothing. Likewise
 The local API never touches the IB account either. It writes only to PortfolioBoss's own database — the
 trades the user enters, through `HoldingWriteController`, the manual positions with their trades,
 through `ManualPositionWriteController`, the investors with their deposits and withdrawals, through
-`InvestorWriteController`, the stock analyses (`stock_analysis` rows), through `AnalysisController`,
-`RecommendationAnalysisController` — the second also the recommendations (`investment_recommendation` rows) — and
-`ListedStockAnalysisController` (a stock of the Recommendations lists, since 2026-11-29), and a new
-scan (`scan` / `scan_candidate` rows and its stocks' daily closes), through `ScanController`, a sync (what the startup
+`InvestorWriteController`, the stock analyses (`stock_analysis` rows), through `AnalysisController` and
+`ListedStockAnalysisController` (a stock of the Recommendations lists, since 2026-11-29), a sync (what the startup
 writes, the splits it finds in the Flex reports among it — `stock_split` —, and the Recommendations lists it downloads
-from Finviz with their stocks' contracts — `stock_lists_download`, `listed_stock`), through `SyncController`, the alerts' "seen" and their settings (`alert`, `alert_setting`), through
+from Finviz with their recommendations and their stocks' contracts — `stock_lists_download`, `listed_stock`), through `SyncController`, the alerts' "seen" and their settings (`alert`, `alert_setting`), through
 `alerts.AlertController`, and the confirmations of the capital gains tax (`tax_confirmation`), through
-`tax.TaxController` — and never creates or deletes a holding (only the sync does). `AnalysisController`,
-`RecommendationAnalysisController` and `ListedStockAnalysisController` are the three endpoints that reach outside the
-machine: they send each stock's symbol to Tavily, and the symbol, currency, the price (IB's, a scanned stock's last close,
-or a listed stock's — IB's last close, the screen's before its closes are read), today's date and the search results to
+`tax.TaxController` — and never creates or deletes a holding (only the sync does). `AnalysisController` and
+`ListedStockAnalysisController` are the two endpoints that reach outside the
+machine: they send each stock's symbol to Tavily, and the symbol, currency, the price (IB's, or a listed stock's — IB's
+last close, the screen's before its closes are read), today's date and the search results to
 Claude — **never** a quantity, a cost, an
 investor or the account number (AI_ANALYSIS_TODO.md, decision 8), and nothing about the portfolio
 (RECOMMENDATIONS_TODO.md, decision 6) — and they run only when the user presses the button. The company figures come
 through their socket (`sources.SourcesInOrder` of `CompanyFiguresSource`s), Finviz first: `sources.finviz.FinvizClient`
 sends Finviz Elite only its token, a screen's filters and order and the symbols asked about, and
-`sources.finnhub.FinnhubClient` sends Finnhub only a symbol (RECOMMENDATIONS_TODO.md, decision 8) — from two callers: the
-second endpoint, on its button, and `sync.SyncService`, for each open holding in USD (MY_HOLDINGS_TODO.md, decision 10:
+`sources.finnhub.FinnhubClient` sends Finnhub only a symbol (RECOMMENDATIONS_TODO.md, decision 8) — from one caller,
+`sync.SyncService` (until 2026-12-01 the old page's analysis too), for each open holding in USD (MY_HOLDINGS_TODO.md, decision 10:
 on a foreign exchange IB's symbol is not theirs and may be another company's) — **without a button press** on every
 `./run.sh` that reached TWS, and on Sync now. The sync also downloads Finviz's three screens of the Recommendations
 lists once a trading day (`recommendationlists.RecommendationListsDownloadService`), before TWS — filters only, nothing
@@ -281,28 +289,28 @@ report (`NextEarningsDateFromFinnhub`, the symbol only). Finviz takes the token 
 token is in none). `tax.FlexClient` (CAPITAL_GAINS_TAX_TODO.md, session 1) downloads reports from IB's Flex Web Service, over
 HTTPS — read only: the service gives reports and nothing else, no way to trade or move money — and sends it only the
 token, the query's number and the two dates of a period, nothing about the portfolio; **without a button press**, from
-`api.SyncService` after every sync that reached TWS, and only for the days not stored yet (none after a day's first sync).
+`sync.SyncService` after every sync that reached TWS, and only for the days not stored yet (none after a day's first sync).
 IB takes the token only in the address (`t=`), so no error of the client may print the address (`FlexClient` turns each
 failure into a message of its own; `FlexClientTest` checks the token is in none). The account number in IB's reports is
 never stored. `exchangerates.BankOfIsraelClient` (CAPITAL_GAINS_TAX_TODO.md, session 2) downloads the Bank of Israel's
 representative rates from its public SDMX service (`edge.boi.gov.il`), over HTTPS, without a key, and sends it only the
 series' name — the currency's code, `RER_USD_ILS` — and the two dates of a period, nothing about the portfolio;
-**without a button press**, from `api.SyncService` (through `tax.SettlementDayRatesService`) after every sync that reached
-TWS, and only when a settlement day's rate is really missing (none on most syncs). Two endpoints read TWS, both read-only and free, through the same `ib.TwsReader` as `./run.sh`:
-`ScanController` (`POST /api/scans`, the Scan again button: a scan) and `SyncController` (`POST /api/syncs`, Sync now:
-the startup's whole reading). The alerts send nothing out of the machine (their channel is a plan for later).
-`PortfolioController`, `RecommendationsController` and `RecommendationListsController` (`GET /api/recommendation-lists`)
+**without a button press**, from `sync.SyncService` (through `tax.SettlementDayRatesService`) after every sync that reached
+TWS, and only when a settlement day's rate is really missing (none on most syncs). One endpoint reads TWS, read-only and
+free, through the same `ib.TwsReader` as `./run.sh`: `SyncController` (`POST /api/syncs`, Sync now: the startup's whole
+reading). The alerts send nothing out of the machine (their channel is a plan for later).
+`PortfolioController` and `RecommendationListsController` (`GET /api/recommendation-lists`)
 stay GET-only, and `GET /api/alerts` is `AlertController`'s one
 read, as `GET /api/taxes` is `TaxController`'s (Spring answers 405 to every other method). The server binds to the loopback interface only (`server.address=127.0.0.1` in
 `application.properties`), there is **no CORS configuration**, and every write endpoint with a body accepts
 JSON only: a page on another site can make the browser send a request to localhost without asking first
 only as text or a form (415 here), while JSON, PUT and DELETE need a CORS preflight that nothing grants —
-`POST /api/analysis` and `POST /api/recommendations/analysis` take a JSON body even to analyze everything (`{}`), and
+`POST /api/analysis` takes a JSON body even to analyze everything (`{}`), and
 `POST /api/recommendation-lists/analysis` one with the listed stock's id (`ListedStockAnalysisRequest`), so no other site
-can start a paid run, and `POST /api/scans`, `POST /api/syncs` and `POST /api/alerts/seen` take `{}`
-(`ScanRequest`, `SyncRequest`, `AlertsSeenRequest`, records with nothing in them) for the same reason. Don't add CORS
+can start a paid run, and `POST /api/syncs` and `POST /api/alerts/seen` take `{}`
+(`SyncRequest`, `AlertsSeenRequest`, records with nothing in them) for the same reason. Don't add CORS
 configuration, don't add an endpoint that writes anything other than PortfolioBoss's own data (what the user enters, the
-analyses, the recommendations, the scans, a sync — the Flex reports and the exchange rates it downloads, and the splits
+analyses, a sync — the Recommendations lists, the Flex reports and the exchange rates it downloads, and the splits
 it stores, too —, and the alerts with their settings), and don't expose the API beyond localhost (the connection to TWS and the API are both
 unencrypted, which is fine only while local).
 
@@ -318,13 +326,12 @@ Boot 4's name, not `-web`), JUnit 5. [run.sh](run.sh) is a thin wrapper around `
 ./run.sh 7496 102     # custom clientId
 ```
 
-`./run.sh` first downloads the Recommendations lists from Finviz when a download is due (once a US trading day, by the
-same rule as the scan: `[recommendationlists] Finviz: fast growth 40 of 40, slow growth 40 of 453, value 34 of 247
-stocks`, then `[recommendationlists] recommended: fast growth …, …`), then reads the portfolio from TWS once, prints it,
-scans for hot stocks when a scan is due (once a US trading
-day: only when the market has closed since the last scan, `calculation.ScanSchedule` — otherwise `[ib] scan skipped:
-…`), reads the holdings' contract details (their sector and industry) and Dow Jones targets, the contracts of the lists'
-new symbols and the closes of their stocks, asks Finviz then Finnhub for the company figures of the holdings in USD once
+`./run.sh` first downloads the Recommendations lists from Finviz when a download is due (once a US trading day: only when
+the market has closed since the last download, `calculation.recommendations.TradingDaySchedule` —
+`[recommendationlists] Finviz: fast growth 40 of 40, slow growth 40 of 453, value 34 of 247 stocks`, then
+`[recommendationlists] recommended: fast growth …, …`), then reads the portfolio from TWS once, prints it, reads the
+holdings' contract details (their sector and industry) and Dow Jones targets, the contracts of the lists' symbols not
+found yet (on every sync) and the closes of their stocks (once a trading day, by the same rule), asks Finviz then Finnhub for the company figures of the holdings in USD once
 TWS is disconnected (and Finnhub for the next report of those Finviz answered), syncs it all into PostgreSQL, stores the
 contracts found for the lists' stocks, checks the alerts (`[alerts] checked: 2 new
 (ABCD, WXYZ), 1 no longer true`), downloads the days of IB's Flex reports not stored yet (`[tax] Flex: 41 trades, 6 cash
@@ -357,44 +364,39 @@ The UI shows the portfolio as of the last sync. It reloads `/api/portfolio` afte
 manual positions, investors, deposits) and after every analysis run; new figures from IB come with a new `run.sh` or
 the top bar's **Sync now** (since 2026-11-11: the startup's whole reading on demand, `POST /api/syncs`, then a reload —
 the Recommendations page, the alerts bell and the Taxes page load again when the portfolio's `asOf` changes). Sync now
-needs TWS open. The Recommendations page reloads `/api/recommendation-lists` after a stock's analysis; the old page's
-Scan again (`POST /api/scans`) has no button since 2026-11-30, its endpoint kept until the cleanup. The
+needs TWS open. The Recommendations page reloads `/api/recommendation-lists` after a stock's analysis. The
 Taxes page reloads `/api/taxes` after every confirmation, correction or cancel.
 
 Tests: `mvn -q test` (JUnit 5; no TWS, but the database tests need `portfolioboss_test` running — see
 above). `PortfolioControllerTest` (`@WebMvcTest` + `MockMvc` + `@MockitoBean` on `PortfolioReadService`)
 pins the JSON contract the UI depends on with made-up responses, no database needed; `HoldingTest` covers
 the derived math; `PortfolioWrapperTest` feeds `PortfolioWrapper` IB callbacks directly, no socket — the portfolio's,
-the scans' (only a scan's first answer kept, an error ending it, code 165 not ending it, the cancel's confirmation after
-the end ignored), the contract details' (a second send on the same connection — the holdings' after the scan's —
-numbered on, the first one's answers kept) and the daily closes' (an error ending one request, a request still running at
+code 165 not ending a request, the contract details' (a second send on the same connection numbered on, the first one's
+answers kept, a late end of the first send not ending the second's wait) and the daily closes' (an error ending one
+request, a request still running at
 the timeout, an unreadable bar date), Dow Jones's headlines (each contract's with their time, a late headline of an
 earlier round dropped, an unreadable time skipped), and the contracts asked for by symbol (the one on a US stock exchange
 kept with its own conId, one over the counter left out, an unknown symbol's error 200 ending it, a request by contract id
-and one by symbol kept apart); `ScanTest` how two scans' rows and the contract details become
-candidates (one per stock, NYSE / NASDAQ only, the left-out ones named); `PriceTargetHeadlineReaderTest` the four forms of
+and one by symbol kept apart); `RequestBatchTest` (2026-12-01) the wait while IB keeps answering — at once when every
+request has ended, on while requests keep ending, ended by a silence and by the longest wait, an earlier send's requests
+ending counting as IB answering (the morning's queue) —, on made-up requests ended by a thread of the test;
+`PriceTargetHeadlineReaderTest` the four forms of
 a target headline (copied from the real feed), a thousands separator and an `&amp;`, the company matched by the start of
 each word of IB's name (HPE's "Ent", "The Trade Desk"), another company's target left out (Asset Entities in ASST's feed,
 Apple against APPLIED MATERIALS) and what isn't a target; `NewsHeadlinePagingTest` the pages back (a full page asks for
 the one before it; a short, empty, repeated or half-year-old one ends the stock);
 `MomentumTest` covers the momentum score on made-up series of closes (decision 5's two-day-drop example among them) and
 the year's figures (IB's year starting a day late still a full year, a young stock's months).
-`HotStockCalculatorTest` (the 15% and 5–15% limits, no long trend, the page's order), `ReturnsCorrelationTest` (1 and
-−1, 99 shared days, a date missing from one), `ScanScheduleTest` (a morning scan, the weekend, New York's clock
-change), `RiskSignsCalculatorTest` (each risk sign at its limit, a missing figure raising none, no Finnhub figures at
-all, a holding without closes, the 14 / 15 days of the timing note — for a scanned stock and a holding alike),
-`RecommendationCandidateTest` (the signs and the note reaching it from Finnhub and the closes, the news score from the
-analysis), `NewsScoreCalculatorTest` (every weight of
-the table, a partnership without a size, `NOT_IN_THE_LIST` 0, an analyst's move without a target or 31 days old, the
-parts the page shows — every event, only the moves that count), `AnalystTargetCalculatorTest` (each firm's latest target,
-the half year's first day counted, the median of an odd and an even count, a pre-split target not moving it, under three
-firms no target, exactly 15% enough) and
-`RecommendationCalculatorTest` (a pick weighs 2 at most, the order, good news before the list's order but never past the
-risk limit or the target rule, bad news after, the target exactly 15% / 14.9% / below the price / of two firms, the
-reasons in the order of the checks) cover the Recommendations rules.
+`ReturnsCorrelationTest` (1 and −1, 99 shared days, a date missing from one), `TradingDayScheduleTest` (`ScanScheduleTest`
+until 2026-12-01: a morning run, the weekend, New York's clock change), `RiskSignsCalculatorTest` (each risk sign at its
+limit, a missing figure raising none, no Finnhub figures at all, a holding without closes, the 14 / 15 days of the timing
+note) and `AnalystTargetCalculatorTest` (each firm's latest target, the half year's first day counted, the median of an
+odd and an even count, a pre-split target not moving it, under three firms no target, exactly 15% enough). The old
+page's rules and their tests (`HotStockCalculatorTest`, `RecommendationCandidateTest`, `NewsScoreCalculatorTest`,
+`RecommendationCalculatorTest`, `ScanTest`) were deleted with it on 2026-12-01.
 `PortfolioSyncServiceTest` (since MY_HOLDINGS_TODO.md's session 2 also: the sector and industry from the contract
-details — empty words none, no details the old ones kept —, the holdings' targets replaced per stock, a holding the scan
-found too stored once, Finnhub's data replaced per contract), `PortfolioReadServiceTest` (and each holding's analysts'
+details — empty words none, no details the old ones kept —, the holdings' targets replaced per stock, Finnhub's data
+replaced per contract), `PortfolioReadServiceTest` (and each holding's analysts'
 target and company info — with when Finnhub answered, `null` without an answer, `riskSigns` `null` for an answer with no
 figure), `HoldingWriteServiceTest`,
 `ManualPositionWriteServiceTest` and `InvestorWriteServiceTest` are `@DataJpaTest`s against the real
@@ -419,35 +421,22 @@ events each once, magnitude only for a partnership or a contract, `NOT_IN_THE_LI
 `StockAnalysisRepositoryTest` (`@DataJpaTest`) the JSONB round trip of the result
 and the search results, analyses stored in earlier shapes still read (Claude's old `analystTrend`, no copy dates, no
 search results, no dropped addresses, no move reason or news events), the latest analysis per holding leaving out the
-scanned stocks', a scanned stock's analysis with Finnhub's answer or without, and the table refusing a row of both or
-neither; `AnalysisServiceTest` (`@DataJpaTest`, Tavily
+old page's scanned stocks' (rows written in SQL — history the entity no longer maps, still read without an error), a
+listed stock's latest by symbol, and the table refusing a row of two stocks or of none; `AnalysisServiceTest` (`@DataJpaTest`, Tavily
 and Claude `@MockitoBean`s) a run, a failed stock, the search results stored exactly as Claude read them, 404 / 400 / 503; `AnalysisControllerTest` the status codes and the JSON-only rule.
-The Recommendations side: `RecommendationsReadServiceTest` (`@DataJpaTest`, six made-up stocks with a year of closes
-shaped for their lists) the lists, the stocks in none, a correlation of 1, a stock already held, a stock keeping its
-latest analysis from an earlier scan with its risk signs and timing note, what a news score is made of with the weight and
-score the pick would give, `riskSigns` / `riskWeight` / `score` `null` and `canBePicked` false without Finnhub's figures,
-the latest recommendation with its own scan's date, the analysts' target from the stored targets (only HOTA has any),
-the reasons of a stock never analyzed, the short list (`shortListOfLatestScan`, and `inShortList`) and none before a scan;
-`RecommendationAnalysisServiceTest` (`@DataJpaTest`, Tavily, Claude and Finnhub `@MockitoBean`s, thirteen made-up stocks
-— HOT01 … HOT11 a little more stretched each —, three firms' targets 30% above each) the first ten HOT analyzed and three
-picked, two stocks with too little upside left off the short list (HOT11 then on it), none with enough upside — nothing
-searched or asked, an empty recommendation stored —, a pick's upside, the price Claude is told, Finnhub's answer stored, a
-pick over the risk limit, the lighter risk and good news first, Finnhub failing, Claude failing, one candidate without a
-pick, the picks stored in order (an empty list too), 503 without a key — the full run without Finnhub's —, 404;
-`RecommendationAnalysisControllerTest` its JSON (`picks` `null` for one stock), 415, 503, 404 and 405;
-`RecommendationsControllerTest` its JSON, 503 and 405; `ScanServiceTest` (`@DataJpaTest`, `TwsReader` a `@MockitoBean`:
-**no test connects to TWS**) a scan stored with its closes, nothing stored while busy or when TWS can't be read (the
-exceptions pass through; their 409 / 503 are `ApiErrorHandler`'s); `ScanControllerTest` the status codes — the app's two
-TWS exceptions turned into 409 and 503 with the user's message — and the JSON-only rule; `SyncServiceTest` (`@DataJpaTest`,
-`TwsReader`, `FinvizClient`, `FinnhubClient` and `FinvizScreens` `@MockitoBean`s — the two sources of the company figures
+The old Recommendations page's tests (`RecommendationsReadServiceTest`, `RecommendationAnalysisServiceTest`,
+`RecommendationAnalysisControllerTest`, `RecommendationsControllerTest`, `ScanServiceTest`, `ScanControllerTest`) were
+deleted with it on 2026-12-01. `SyncServiceTest` (`@DataJpaTest`,
+`TwsReader` — **no test connects to TWS** —, `FinvizClient`, `FinnhubClient` and `FinvizScreens` `@MockitoBean`s — the two sources of the company figures
 the real ones, in their order —, `@RecordApplicationEvents`) Sync now storing the holdings with Finnhub's answer, only the
-holdings in USD asked about, no key no Finnhub, with Finviz's token Finviz answering first and Finnhub not asked, the scan
-asked for only when due, busy and unreachable storing nothing, the startup's sync and TWS off at startup,
+holdings in USD asked about, no key no Finnhub, with Finviz's token Finviz answering first and Finnhub not asked, busy
+and unreachable storing nothing, the startup's sync and TWS off at startup,
 `PortfolioSyncedEvent` published once per stored sync and never for a failed one, and the Recommendations lists:
 downloaded before TWS is read and their stocks found on the same connection, the stored lists' closes read while Finviz
 is off, a Finviz that fails not failing the sync, TWS off at startup leaving their closes to read; since 2026-11-30 the
 sync announced only once the lists' stocks have their contracts — Sync now's and the startup's (a listener of the test
-notes what it sees);
+notes what it sees); since 2026-12-01 Sync now later the same evening asking IB only for the symbols not found, the
+closes' time kept;
 `SyncControllerTest` 200, 415, 503, 409, 405. The sources (package `sources`; **no test calls Finviz or Finnhub**):
 `SourcesInOrderTest` (made-up sources: the first answers and the second is asked only about the rest, a source off never
 asked, one that fails sending every stock to the next, a stock no source knows left out, the answers in the symbols'
@@ -467,7 +456,8 @@ three lists stored under IB's symbols, a stock sent twice stored once, nothing a
 day, a list that fails storing none, nothing to read before the first download, every symbol to find after one, the
 contracts found stored and the closes read once a trading day, a symbol found before getting its contract at once; since
 2026-11-29 only the first 40 of a list after its sort stored, a value stock with a P/B above 1.2 not stored, each list's
-recommendations stored with their place). The lists' rules (2026-11-29/30, made-up stocks): `RecommendationListSorterTest`
+recommendations stored with their place; since 2026-12-01 a symbol not found asked for again by the next sync the same
+evening, and one found then stored without marking the closes read). The lists' rules (2026-11-29/30, made-up stocks): `RecommendationListSorterTest`
 (each list's order, a stock without the metric at the end by symbol, a PEG of 0 or less with them, the value list's P/B,
 the first 40; the order in words, the metric it is sorted by and which way, the value list's own rule),
 `RecommendationListPickerTest` (each list's threshold at its limit, exactly 15% above the target enough and 14.9% not, at
@@ -612,8 +602,8 @@ environment variable of the same name wins. A missing key turns only the analysi
 Tavily's free plan has 1,000 credits a month; a full run of 7 stocks is 35 credits and about $0.30 of Claude, so a run
 every day would pass the free plan and a few a week would not. **Finnhub's key**, `FINNHUB_API_KEY`, goes in the same
 file and is optional too: without it the app prints `[finnhub] Finnhub off: FINNHUB_API_KEY is not set (config/local.env)`
-and only Finnhub's part is off — a scanned stock's on Analyze, and a holding's on every `./run.sh` (their stored answers
-stay). Its free plan allows 60 calls a minute; a stock is 2, so a portfolio of 10 holdings is 20 calls a run.
+and only Finnhub's part is off — a holding's figures Finviz didn't give and its next report, on every `./run.sh` (their
+stored answers stay). Its free plan allows 60 calls a minute; a stock is 2, so a portfolio of 10 holdings is 20 calls a run.
 **Finviz Elite's token**, `FINVIZ_TOKEN`, goes in the same file and is optional too: without it the app prints
 `[finviz] Finviz off: FINVIZ_TOKEN is not set (config/local.env)`, the company figures come from Finnhub alone, and no
 Recommendations list is downloaded (the lists stored before stay, their closes still read). Elite allows 10 requests in 5
@@ -668,21 +658,19 @@ Main (Spring Boot: brings the web server up, then Spring runs the runner)
         │            .FinvizScreens ──HTTPS──> Finviz (the three screens) ── sorted, cut to 40 and picked from
         │            (calculation/recommendations: RecommendationListSorter, RecommendationListPicker) ──writes──>
         │            Postgres (stock_lists_download · listed_stock, the picks with their place), then says what TWS is
-        │            asked for them: the symbols without a contract, the closes
-        │   SyncService ──asks ScanSchedule whether a scan is due, then──> TwsReader (the one place that connects;
-        │                                                                     one reading at a time)
-        │        TwsReader ──> IbGateway ──owns──> PortfolioWrapper ──> Holding (+conId), PortfolioSnapshot, Scan
-        │                      (socket + reader loop)  (EWrapper callbacks,  (rows + contract details + the analysts'
-        │                                               RequestBatches)       price targets in Dow Jones's headlines),
-        │                                                                     DailyClose (a year per holding, SPY and
-        │                                                                     scanned stock), the holdings' contract
-        │                                                                     details and analysts' price targets, and
-        │                                                                     the lists' contracts found by symbol
+        │            asked for them: the symbols without a contract (every sync), the closes (once a trading day)
+        │   SyncService ──then──> TwsReader (the one place that connects; one reading at a time)
+        │        TwsReader ──> IbGateway ──owns──> PortfolioWrapper ──> Holding (+conId), PortfolioSnapshot,
+        │                      (socket + reader loop)  (EWrapper callbacks,  the holdings' contract details and the
+        │                                               RequestBatches)       analysts' price targets in their Dow
+        │                                                                     Jones headlines, the lists' contracts
+        │                                                                     found by symbol, DailyClose (a year per
+        │                                                                     holding, SPY and listed stock)
         ├──after TWS, asks──> sources.SourcesInOrder (company figures) ──@Order(1)──> FinvizCompanyFigures ──HTTPS──>
         │                     Finviz (every holding in USD, one request) ──@Order(2), for the rest──> FinnhubCompanyFigures
         │                     ──> FinnhubClient ──HTTPS──> Finnhub (one stock at a time, the symbol only), then
         │                     finnhub.NextEarningsDateFromFinnhub: Finnhub's next report of every stock Finviz answered
-        ├──syncs──> PortfolioSyncService ──writes──> Postgres (holding · trade · account_state · daily_close · scan ·
+        ├──syncs──> PortfolioSyncService ──writes──> Postgres (holding · trade · account_state · daily_close ·
         │                                                      analyst_price_target · stock)
         ├──then──> RecommendationListsDownloadService.storeContractsFound (listed_stock.con_id, closes_read_at)
         ├──publishes PortfolioSyncedEvent──> alerts.AlertsAfterSync ──> AlertService.checkAlerts() (alert rows) — after
@@ -735,33 +723,11 @@ ListedStockAnalysisController ──> recommendations.ListedStockAnalysisService
         ▲                          └──writes──> Postgres (a stock_analysis row of its listed_stock; nothing on a failure)
         └──JSON── POST /api/recommendation-lists/analysis {listedStockId} — only from the page's Analyze, then a reload
 
-RecommendationsController ──reads── RecommendationsReadService ──reads── Postgres (the latest scan, its stocks' closes
-        │                           (with calculation/Momentum,             and analysts' price targets, each stock's
-        │                            HotStockCalculator, ReturnsCorrelation, latest analysis by conId, the latest
-        │                            AnalystTargetCalculator,               investment_recommendation)
-        │                            RecommendationCandidate, NewsScoreCalculator)
-        └──JSON── GET /api/recommendations — the old page's, no UI reads it since 2026-11-30 (kept until the cleanup)
-
-ScanController ──> ScanService ──> TwsReader.readScan() ──> TWS (a scan, contract details, Dow Jones's headlines,
-        ▲                  │                                     closes; read-only, free)
-        │                  └──writes──> Postgres (PortfolioSyncService.syncScan: a scan row, its targets and closes)
-        └──JSON── POST /api/scans — the old page's Scan again; no button since 2026-11-30 (kept until the cleanup)
-
 AnalysisController ──> AnalysisService ──> StockAnalysisPipeline ──per stock, all at once──> TavilyClient ──> Tavily
         ▲              (keys: ai/AiKeys)    (ai: the searches, then Claude)                    StockAnalyzer ──> Claude
         │                      └──writes──> Postgres (stock_analysis rows only, with the search results Claude read;
         │                                             a failed stock writes nothing)
         └──JSON── POST /api/analysis — only from ui/'s Analyze buttons (every open holding, or one), then a reload
-
-RecommendationAnalysisController ──> RecommendationAnalysisService ──> StockAnalysisPipeline (the same, per stock)
-        ▲                            (the short list: the first 10 HOT ──> SourcesInOrder: Finviz, then Finnhub (beside it)
-        │                             with the analysts' target 15%+,   then RecommendationCalculator: the pick (code)
-        │                             RecommendationsReadService
-        │                             .shortListOfLatestScan)
-        │                                    └──writes──> Postgres (stock_analysis rows of scanned stocks, with
-        │                                                 Finnhub's answer; an investment_recommendation row per full run)
-        └──JSON── POST /api/recommendations/analysis — {} the short list and the pick (Analyze & recommend), or one
-                  candidate (its Analyze); the old page's — no UI calls it since 2026-11-30 (kept until the cleanup)
 
 HoldingWriteController ──writes── HoldingWriteService ──writes── Postgres  (trade rows only; never IB, never
         ▲  (api/request/*Request, @Valid;                                 a holding row created or deleted,
@@ -789,36 +755,33 @@ The sync-at-connection lifecycle, which is the part worth knowing:
 4. `accountDownloadEnd` stores a `PortfolioSnapshot` (exposed by `IbGateway.snapshot()`), prints the
    report, **unsubscribes** (`reqAccountUpdates(false, …)` — we want a snapshot, not the ~3-minute
    live updates), and counts down a `CountDownLatch`.
-5. `TwsReader.readPortfolio(withScan)` — or Sync now's `readPortfolioUnlessBusy(withScan)`, the same reading
-   (`readEverythingOnOneConnection`) — is blocked on that latch with a 15s timeout. With a snapshot, **still
-   connected**: when `withScan` (`SyncService` asked `ScanSchedule` first), the scans for hot stocks
-   (`IbGateway.requestHotStockScans`: `SCAN_histPerfRatio3m_DESC` and `…6m_DESC`, `STK.US.MAJOR`, `CORP`, the filters
-   `priceAbove` 15, `marketCapAbove1e6` 2,000, `avgVolumeAbove` 1,000,000 — `ib.HotStockScan` —, up to 50 rows each,
-   10s), then `reqContractDetails` for every stock found (15s) — a scan's row carries no exchange or sector —; then,
-   scan or not, `reqContractDetails` for every holding the scan didn't already ask about (15s; `readContractDetailsOfHoldings`
-   — a holding's sector and industry, MY_HOLDINGS_TODO.md decision 11, and the name its headlines are read with); then half a
-   year of Dow Jones's headlines of every stock kept **and every holding, in the same rounds**, each stock once
-   (`IbGateway.requestNewsHeadlines`: `reqHistoricalNews`, provider `DJ-N`, 300 a page, every stock at once, round after
-   round back in time — `ib.NewsHeadlinePaging`, at most 8 rounds of 20s; a stock without a company name isn't read) and
-   the analysts' price targets in them (`ib.PriceTargetHeadlineReader`, decision 14), split back into the scan's
-   (`Scan.withAnalystPriceTargets`) and the holdings' (`TwsReading.holdingAnalystPriceTargetsByConId`); then the
-   contracts of the Recommendations lists' stocks known only by their symbol (`IbGateway.requestContractsBySymbol`:
-   `reqContractDetails` with the symbol as IB writes it, `STK`, `USD`, `SMART`, request ids from 30,000 — the one on
-   NYSE, NASDAQ or AMEX kept, a symbol with none or with two different ones not found —, `TwsReading
-   .conIdsFoundBySymbol`; `[ib] contracts found for N of M symbols; not found: …`); then the
-   daily closes: `IbGateway.requestDailyCloses` sends one `reqHistoricalData` per contract, **in rounds of at most 50**
+5. `TwsReader.readPortfolio(symbolsToFind, moreConIdsToReadClosesOf)` — or Sync now's `readPortfolioUnlessBusy(…)`,
+   the same reading (`readEverythingOnOneConnection`) — is blocked on that latch with a 15s timeout. With a snapshot,
+   **still connected**: `reqContractDetails` for every holding (`readContractDetailsOfHoldings` — a holding's sector and
+   industry, MY_HOLDINGS_TODO.md decision 11, and the name its headlines are read with); then half a year of every
+   holding's Dow Jones headlines (`IbGateway.requestNewsHeadlines`: `reqHistoricalNews`, provider `DJ-N`, 300 a page,
+   every holding at once, round after round back in time — `ib.NewsHeadlinePaging`, at most 8 rounds of 20s; a holding
+   without a company name isn't read) and the analysts' price targets in them (`ib.PriceTargetHeadlineReader`, decision
+   14; `TwsReading.holdingAnalystPriceTargetsByConId`); then the contracts of the Recommendations lists' stocks known
+   only by their symbol (`IbGateway.requestContractsBySymbol`: `reqContractDetails` with the symbol as IB writes it,
+   `STK`, `USD`, `SMART`, request ids from 30,000 — the one on NYSE, NASDAQ or AMEX kept, a symbol with none or with two
+   different ones not found —, `TwsReading.conIdsFoundBySymbol`; `[ib] contracts found for N of M symbols in Ns; not
+   found: …`). Both kinds of contract details are waited for **while IB keeps answering**
+   (`RequestBatch.awaitWhileIbKeepsAnswering`, 2026-12-01): until every request has ended, or none has ended for 15s
+   (`CONTRACT_DETAILS_LONGEST_SILENCE`), or 3 minutes (`CONTRACT_DETAILS_LONGEST_WAIT`) — IB answers them one after
+   another, at speeds far apart (204 symbols in 13s on 2026-11-26, about one a second on the morning of 2026-12-01). Then
+   the daily closes: `IbGateway.requestDailyCloses` sends one `reqHistoricalData` per contract, **in rounds of at most 50**
    (IB's documented limit of historical requests open at once; a round's ids number on from the one before)
    — every holding, SPY (`ib.Benchmark.SPY_CON_ID` = 756733, IB's fixed id, requested whether or not SPY is
-   held), every stock the scan kept and the lists' stocks when their closes are due, by conId + `SMART`, `"1 Y"` of
-   `"1 day"` `TRADES` bars, regular hours, dates as
+   held), the lists' stocks found in this reading and all the lists' stocks when their closes are due, by conId +
+   `SMART`, `"1 Y"` of `"1 day"` `TRADES` bars, regular hours, dates as
    `yyyyMMdd` — and waits up to 20s a round (`awaitDailyCloses`); late or failed contracts are just left out (`[ib] daily closes
-   received for N of M contracts`). Then it disconnects and returns a `TwsReading` (the snapshot, the closes, the scan —
-   `null` when none was due or none answered —, the holdings' contract details and targets, the contracts found by
-   symbol). `sync.SyncService` asks for the company figures of every holding in USD through `sources.SourcesInOrder`
+   received for N of M contracts`). Then it disconnects and returns a `TwsReading` (the snapshot, the closes, the
+   holdings' contract details and targets, the contracts found by symbol). `sync.SyncService` asks for the company figures of every holding in USD through `sources.SourcesInOrder`
    (`readCompanyFiguresOfHoldings`: Finviz first, one request for all, then Finnhub for the rest, one stock at a time on
    virtual threads; a source that fails prints why and passes its stocks on; nothing while no source is connected),
    hands both to `PortfolioSyncService.sync(reading, companyFiguresByConId)`, which upserts them into
-   the database (see below), and publishes `api.PortfolioSyncedEvent` — the alerts are checked on it, in the same
+   the database (see below), and publishes `sync.PortfolioSyncedEvent` — the alerts are checked on it, in the same
    thread, before the sync returns (a failed check prints `[alerts error]` and keeps the sync). `TwsPortfolioRunner`
    (`syncAtStartupOrExit`), synced or not, then launches the UI and returns; Tomcat's non-daemon threads keep the
    JVM alive until Ctrl+C. If the sync itself throws (a database problem, not a TWS problem) it prints
@@ -829,19 +792,18 @@ The sync-at-connection lifecycle, which is the part worth knowing:
 the client id (`ApplicationArguments`: `./run.sh 7497 102`), opens a new `IbGateway` per reading and disconnects at its
 end, and a `ReentrantLock` lets one reading through at a time — TWS refuses a second connection with the same client
 id. `readPortfolio` (the startup) waits for the lock and answers `null` when TWS can't be read; `readPortfolioUnlessBusy`
-(Sync now, 2026-11-11 — the same reading, `readEverythingOnOneConnection`, which opens and closes its own connection) and
-`readScan` (the Scan again button: a scan, its contract details and the closes of its stocks and SPY, the portfolio that
-comes with every connection not kept) take it only if free, else `exceptions.TwsBusyException` with
-`ANOTHER_READING_RUNS` ("TWS is already being read — by a sync, a scan or the startup: try again in a moment."), and turn
-any failure — no socket, refused, no portfolio in time, no scan answered — into `exceptions.TwsUnavailableException`,
+(Sync now, 2026-11-11 — the same reading, `readEverythingOnOneConnection`, which opens and closes its own connection)
+takes it only if free, else `exceptions.TwsBusyException` with
+`ANOTHER_READING_RUNS` ("TWS is already being read — by a sync or the startup: try again in a moment."), and turns
+any failure — no socket, refused, no portfolio in time — into `exceptions.TwsUnavailableException`,
 whose message is the user's ("TWS is not reachable: open TWS and log in, then try again.") and whose `reason()` is the
-console's. `api.ApiErrorHandler` answers the two with 409 and 503 for every endpoint that reads TWS (since 2026-11-11;
-`ScanService` turned them into `ResponseStatusException`s itself before), so the services let them pass.
+console's. `api.ApiErrorHandler` answers the two with 409 and 503 (since 2026-11-11), so the services let them pass.
+Until 2026-12-01 a third reading, `readScan`, served the old page's Scan again.
 
 `TwsPortfolioRunner` is an `ApplicationRunner`, so Spring runs it once, **after the web server is
 already listening** — a request that arrives while TWS is still being read (up to 15s) gets a 503 from
-the controller, not an error. Since 2026-11-11 it holds no flow of its own: the sync is `api.SyncService.syncAtStartup()`
-(whether a scan is due, the reading, Finnhub, the store, the event — what Sync now's `syncNow()` runs too); the runner
+the controller, not an error. Since 2026-11-11 it holds no flow of its own: the sync is `sync.SyncService.syncAtStartup()`
+(the lists' download, the reading, the company figures, the store, the event — what Sync now's `syncNow()` runs too); the runner
 exits on a database failure and launches the UI. It is a `@Component` of its own rather than a `@Bean` method on `Main`
 on purpose: Spring's test slices (`@WebMvcTest`) load everything declared on the main class and run
 every `ApplicationRunner`, so a runner declared on `Main` connected to the real TWS from every test.
@@ -852,21 +814,24 @@ Slices skip plain `@Component`s.
 small wrapper on purpose.
 
 Error handling note: `INFO_CODES` in `PortfolioWrapper` filters IB's informational status codes
-(165 — a scan's "50 out of 992 items retrieved", which ended a scan before its rows in session 0 —, 2104, 2106, …) to
+(165 — the Historical Market Data Service's "query message", "50 out of 992 items retrieved", which ended a scan before
+its rows in session 0 —, 2104, 2106, …) to
 stdout; codes 502/504 mean connection failure and release the latch early so the
-program reports a clear message instead of waiting out the timeout. The scans, the contract details, Dow Jones's
-headlines and the daily closes are `ib.RequestBatch<Key, Answer>`s (one per kind: requests numbered from 100, 5000,
-10,000 and 1000, each answered and then ended by its end callback or an error; the headlines a new batch per round of
+program reports a clear message instead of waiting out the timeout. The contract details (by contract id and by
+symbol), Dow Jones's headlines and the daily closes are `ib.RequestBatch<Key, Answer>`s (one per kind: requests numbered
+from 5000, 30,000, 10,000 and 1000, each answered and then ended by its end callback or an error; the headlines a new batch per round of
 pages, `PortfolioWrapper.startNewsRound`, numbered from its own thousand, so that a late answer of an earlier round is
-dropped, its id unknown to the current one; a second `expect` on the same batch — the holdings' contract details after
-the scan's — numbers on from the last id and waits for its own requests only, keeping the first ones' answers: numbered
+dropped, its id unknown to the current one; a second `expect` on the same batch — the daily closes' next round —
+numbers on from the last id and waits for its own requests only, keeping the first ones' answers: numbered
 from the start again, its ids would already count as ended and it would wait out its timeout; and since 2026-11-29 each
-send counts down its own requests only — a request of an earlier send that ends late counts for its own send, so the
-scan's late contract details no longer end the holdings' wait before any of theirs did, the live check's "0 of 7" of
-2026-11-26): an error carrying one of a batch's request ids (162, no market data
+send counts down its own requests only — a request of an earlier send that ends late counts for its own send (the old
+scan's late contract details had ended the holdings' wait before any of theirs did, the live check's "0 of 7" of
+2026-11-26). `awaitAllFinished(timeout)` waits a fixed time; `awaitWhileIbKeepsAnswering(longestSilence, longestWait)`
+(2026-12-01, the contract details') waits as long as a request of the batch — of any send — keeps ending
+(`whenARequestLastEnded`): an earlier send's ending is IB working through its queue): an error carrying one of a batch's request ids (162, no market data
 permission) ends that one request without answers (`[ib error] daily closes of contract …`) — a contract keeps the
-closes of an earlier sync; an error after the request ended (IB confirming a cancelled scan) is dropped without a line,
-and so is an answer after the end (a scan updating itself). The answers arrive on the reader thread while the startup
+closes of an earlier sync; an error after the request ended is dropped without a line,
+and so is an answer after the end. The answers arrive on the reader thread while the startup
 thread waits, so they sit in concurrent collections; `answersOfFinishedRequests()` serves only requests that have ended
 (a timeout leaves a half-received one out), and a bar whose date can't be read is skipped — an exception there would stop
 the reader loop's whole batch.
@@ -874,18 +839,16 @@ the reader loop's whole batch.
 `ib.Holding` is a record mirroring `updatePortfolio` exactly — the broker is the source of truth, so no
 field is hand-entered — plus `conId`, IB's stable contract id, its second component. Derived math
 (`costBasis`, `unrealizedPnlPercent`) lives on the record. `PortfolioSnapshot`, `DailyClose` and `Benchmark` sit next to
-it in `ib`, and so do the scan's: `ScanRow` (one row of one scan), `StockContractDetails` (exchange — `primaryExch`, not
-the scan row's `marketName`, which for many NYSE stocks is the symbol —, name, industry, category; named after
-`reqContractDetails`, and not plain `ContractDetails`, the IB class `PortfolioWrapper` reads it from), `Scan` (the rows
-and the contract details, from which `candidates()` derives one `ScanCandidate` per stock, NYSE / NASDAQ only, with its place in each scan,
-and `leftOutStocks()` the console line; and, since decision 14, `analystPriceTargetsByConId` — a second constructor
-without it, for before the headlines are read, and `withAnalystPriceTargets(…)`, the same scan with them), and
-`TwsReading` / `ScanReading`. The headlines' (decision 14, 2026-10-29): `NewsHeadline` (IB's time, article id and text;
+it in `ib`, and so do `StockContractDetails` (exchange — `primaryExch`, not a scan row's `marketName`, which for many
+NYSE stocks is the symbol —, name, industry, category; named after `reqContractDetails`, and not plain
+`ContractDetails`, the IB class `PortfolioWrapper` reads it from) and `TwsReading` (without the scan since 2026-12-01;
+the old page's `ScanRow`, `Scan`, `ScanCandidate`, `HotStockScan` and `ScanReading` were deleted then). The headlines'
+(decision 14, 2026-10-29): `NewsHeadline` (IB's time, article id and text;
 `TIME_FORMAT` is how IB writes a time and wants one back), `NewsHeadlinePaging` (each stock's pages back in time: a stock
 is done when its page was not full, brought nothing new, came back empty or reached half a year), `PriceTargetHeadlineReader
 (companyName)` (a record: `priceTargetIn(headline)`) and `AnalystPriceTarget(publishedAt, firm, priceTarget,
-previousPriceTarget, headline)`, whose `MONTHS_COUNTED` (6) is both how far back the scan reads and the half year the
-median is taken over. What IB reports lives with the code that reads it, and `calculation`, `db` and `api` use only these
+previousPriceTarget, headline)`, whose `MONTHS_COUNTED` (6) is both how far back the headlines are read and the half
+year the median is taken over. What IB reports lives with the code that reads it, and `calculation`, `db` and `api` use only these
 records, never the IB API itself. Things that are easy to break:
 - IB's `reqHistoricalNews` answers with the headlines *before* `startDateTime` and ignores `endDateTime` — the opposite of
   their names (tried 2026-10-29: a start of 2025-10-29 brought headlines of 2024–2025) —, so a page back puts the oldest
@@ -910,9 +873,9 @@ holding IB no longer reports is marked `CLOSED` (`markClosed`), never deleted, s
 (and its last sector); a `CLOSED` holding that reappears is reopened
 automatically. `AccountStateEntity` holds one row, replaced by a new instance (`new AccountStateEntity(snapshot)`)
 on every sync. All of this runs in one `@Transactional` method, so a snapshot is stored whole or not at all.
-The full sync is `sync(TwsReading reading, Map<Integer, Stock> finnhubDataByConId)`; `sync(snapshot)`,
-`sync(snapshot, dailyCloses)` and `sync(snapshot, dailyCloses, scan)` pass it what they don't have as empty (a
-`TwsReading` constructor without the holdings' details and targets), so what is stored of those stays.
+The full sync is `sync(TwsReading reading, Map<Integer, Stock> companyFiguresByConId)`; `sync(snapshot)` and
+`sync(snapshot, dailyCloses)` pass it what they don't have as empty (a `TwsReading` constructor without the holdings'
+details and targets), so what is stored of those stays.
 The hand-entered side is written only by `api.HoldingWriteService`, `api.ManualPositionWriteService` and
 `api.InvestorWriteService` (below), through the `TradeEntity` constructors,
 `changeDetails` and `changeInvestor`, `ManualPositionEntity`'s constructor and `changeDetails`, `InvestorEntity`'s
@@ -947,30 +910,24 @@ API doesn't serve it, it is there for a look in SQL. `V8__trade_price_required.s
 `V9__scans.sql` (2026-10-26) added `scan` (`ScanEntity`: `scanned_at`, `scan_codes` as a JSON list) and `scan_candidate`
 (`ScanCandidateEntity`: `con_id`, `symbol`, `company_name`, `exchange`, `industry`, `category` — IB's words, an empty
 text stored as `NULL` —, `rank_by_scan_code` as a JSON map, and `close_at_scan` / `close_date`, the stock's last close
-read in the same run: the price the measurement will start from), saved together (`cascade = PERSIST`); every scan is
-kept, the page shows the latest. `sync(snapshot, dailyCloses, scan)` stores the scan in the same transaction (a `null`
-scan stores none; the two older overloads pass none), `syncScan(scan, dailyCloses)` is the Scan again button's — a scan
-and its closes without a portfolio —, and `lastScannedAt()` is what `ScanSchedule` asks.
+read in the same run: the price the measurement will start from); every scan was kept.
 `V10__candidate_analysis.sql` (2026-10-27, on the real database since then) let `stock_analysis` hold a scanned stock's
 analysis too: `holding_id` may be `NULL`, a new `scan_candidate_id`, and the table checks that exactly one of the two is
 set (`num_nonnulls`, like `trade`'s); `finnhub_stock` (`JSONB`, the plan's `company_facts` renamed — it holds the whole
 `sources.Stock`, the earnings date too; `company_figures` since V21) is what Finnhub answered, `NULL` when it didn't and
-for a holding's analysis.
-`StockAnalysisEntity` has two public constructors: a holding's (`long holdingId`) and a scanned stock's, which takes the
-`ScanCandidateEntity` itself, not its id, so a holding's id can't be passed by mistake; `holdingId()` is a `Long` now.
-`ScanCandidateEntity.scanId()` maps `scan_id` a second time, as a plain id read only (`insertable` / `updatable` false),
-so a candidate's scan is known without loading it — `null` on a candidate persisted in the same session, until it is read
-again. `V11__investment_recommendations.sql` (on the real database since the first full run from the page, 2026-10-27)
-added `investment_recommendation` (`InvestmentRecommendationEntity`: `scan_id`, `recommended_at`, `picks` — the
-picked `scan_candidate` ids in order, as a JSON list; an empty list when none qualified, an answer the measurement counts);
-only the picks: why each was picked is worked out again from its stored analysis.
+for a holding's analysis. `V11__investment_recommendations.sql` (on the real database since the first full run from the
+page, 2026-10-27) added `investment_recommendation` (`scan_id`, `recommended_at`, `picks` — the picked `scan_candidate`
+ids in order, as a JSON list). **Since 2026-12-01 no code reads V9–V11's tables or columns**: the old page's code was
+deleted, its rows stay as history (no migration dropped them). `StockAnalysisEntity` maps neither `scan_candidate_id`
+nor `company_figures` any more — an old scanned stock's row still reads, its own columns simply ignored, and a new row
+leaves them `NULL`, which the table's check of exactly one stock allows.
 `V12__analyst_price_targets.sql` (2026-10-29, decision 14; backed up before, on the real database since that day's
 `./run.sh`) added `analyst_price_target` (`AnalystPriceTargetEntity`: `con_id`, `published_at`, `firm`, `price_target`,
 `previous_price_target` — `NULL` when the headline names none —, `headline`; the firm and the headline `TEXT`, so that no
 length can fail a scan; an index on `con_id`, no `UNIQUE`): one row per target headline, keyed by contract id like
-`daily_close`. A sync stores the scan's targets and the holdings' together, merged by contract so that a holding the scan
-found too is stored once (`analystPriceTargetsOfScanAndHoldings`), and `syncScan` the scan's: a stock whose headlines
-were read gets them in place of the old ones (an empty list too), one whose headlines didn't come keeps its old ones.
+`daily_close`. A sync stores the holdings' (the old page's scanned stocks' too until 2026-12-01; their rows stay): a
+stock whose headlines were read gets them in place of the old ones (an empty list too), one whose headlines didn't come
+keeps its old ones.
 `V13__stocks.sql` (MY_HOLDINGS_TODO.md, session 2, decision 10) added `stock` (`StockEntity`: `con_id` `UNIQUE`,
 `symbol`, `fetched_at`, `finnhub_data` — `JSONB`, the `sources.Stock` as it is; `company_figures` since V21; the user named
 the table): what Finnhub answered about each holding in USD — since V21 Finviz or Finnhub, the first that answered —,
@@ -1020,8 +977,7 @@ New York's time —, `shares_before_the_split` / `shares_after_the_split` — IB
 numbers since 1 for 3 has no exact decimal, each `CHECK > 0` —, `stored_at`): written only by
 `sync.StockSplitDetectionService`, never changed. `StockSplitEntity` and `StockSplitRepository` (its default method
 `storedStockSplits()`, a `calculation.splits.StoredStockSplits`) live in `db/splits`. `V21__stock_lists.sql` (the
-Recommendations lists from Finviz, 2026-11-26; **not on the real database yet — back up before the `./run.sh` that
-applies it**) added `stock_lists_download` (`StockListsDownloadEntity`: `source` — "Finviz" —, `downloaded_at`,
+Recommendations lists from Finviz, 2026-11-26) added `stock_lists_download` (`StockListsDownloadEntity`: `source` — "Finviz" —, `downloaded_at`,
 `closes_read_at` — when the daily closes of its stocks were last read, `NULL` before the first reading —; every download
 kept, saved with its stocks, `cascade = PERSIST`) and `listed_stock` (`ListedStockEntity`: `download_id`,
 `recommendation_list` — `model.recommendations.RecommendationList` by name —, `symbol` as IB writes it, `con_id` — `NULL`
@@ -1040,13 +996,13 @@ live in `db/recommendationlists`. `V22__listed_stock_place_among_the_recommendat
 measurement compares what was recommended that day with how it did. `V23__stock_analysis_of_a_listed_stock.sql`
 (2026-11-29) added `stock_analysis.listed_stock_id` and made the table's rule exactly one of `holding_id` /
 `scan_candidate_id` / `listed_stock_id` (`stock_analysis_of_exactly_one_stock`, in place of V10's unnamed
-`stock_analysis_check`); `StockAnalysisEntity` has a third constructor, a `ListedStockEntity`'s, and
+`stock_analysis_check`); `StockAnalysisEntity` has a constructor of a `ListedStockEntity`'s beside the holding's (the
+scanned stock's went on 2026-12-01), and
 `StockAnalysisRepository.findLatestOfEveryListedSymbol(symbols)` finds each symbol's latest from any download.
 `V24__alert_became_a_recommendation.sql` (2026-11-30) deletes the `ENTERED_SHORT_LIST` rows of `alert` and `alert_setting`:
 the kind is gone (its rule with it), and a stored name the enum no longer has can't be read; tried on a scratch copy of
-the 2026-11-29 backup (62 → 59 alerts, 9 → 8 settings, every other table equal). **V21–V24 are not on the real database
-yet — back up before the `./run.sh` that applies them** (the backup `portfolioboss-2026-11-29.sql.gz` is from before all
-four).
+the 2026-11-29 backup (62 → 59 alerts, 9 → 8 settings, every other table equal). **V21–V24 are on the real database
+since 2026-11-30's first `./run.sh` with the token** (after `portfolioboss-2026-11-30.sql.gz`).
 `HoldingRepository`
 (also `findByStatusOrderById`, the open holdings an analysis of everything runs on), `TradeRepository`,
 `ManualPositionRepository`, `InvestorRepository` (`findAllByOrderById` with the cash movements in the same query, and the
@@ -1057,13 +1013,8 @@ default method `accountOwner()`), `InvestorCashMovementRepository`, `AccountStat
 against SPY was written twice, and the alerts would have been a third) —, and `deleteForContracts` — a hand-written `@Modifying @Query` bulk `DELETE`,
 because a derived `deleteBy…` loads every row and deletes them one at a time), `StockAnalysisRepository`
 (`findLatestOfEveryHolding` — PostgreSQL's own `DISTINCT ON (holding_id)` in a `nativeQuery`, with `WHERE holding_id IS
-NOT NULL`: `DISTINCT ON` would keep one of the scanned stocks' rows as if it were a holding's —, and
-`findLatestOfEveryScannedStock(conIds)`, `DISTINCT ON (scan_candidate.con_id)` through a join: a stock found again in each
-day's scan keeps its analysis; `conIds` must not be empty, PostgreSQL refuses `IN ()`), `ScanRepository`
-(`findFirstByOrderByScannedAtDesc`, its candidates read lazily — an `@EntityGraph` with a "first" would load every scan
-into memory —, and `findLatestScannedAt`, a `max` in JPQL), `ScanCandidateRepository` (`findAllById` only: which stock an
-analysis or a pick of an earlier scan was of), `InvestmentRecommendationRepository`
-(`findFirstByOrderByRecommendedAtDesc`), `AnalystPriceTargetRepository` (`findByConIdIn`, its default method
+NOT NULL`: `DISTINCT ON` would keep one of the other stocks' rows — a listed stock's, an old scanned stock's — as if it
+were a holding's —, and `findLatestOfEveryListedSymbol(symbols)`), `AnalystPriceTargetRepository` (`findByConIdIn`, its default method
 `analystPriceTargetsByConId` — empty for no contract —, and `deleteForContracts`, like the closes') and `StockRepository`
 (`findByConIdIn`, its default method `stocksByConId` — the rows, so that the read has `StockEntity.fetchedAt()` too —,
 `deleteForContracts`) are the repositories.
@@ -1089,7 +1040,7 @@ Things that are easy to break:
   back up before **any** `./run.sh` that brings a migration, not only before the one meant to sync (2026-11-04, V13).
 - Database tests (`PortfolioSyncServiceTest`, `PortfolioReadServiceTest`, `HoldingWriteServiceTest`,
   `ManualPositionWriteServiceTest`, `InvestorWriteServiceTest`, `StockAnalysisRepositoryTest`, `AnalysisServiceTest`,
-  `RecommendationsReadServiceTest`, `RecommendationAnalysisServiceTest`, `ScanServiceTest`, `SyncServiceTest`,
+  `SyncServiceTest`,
   `alerts.AlertServiceTest`, `tax.FlexReportStorageServiceTest`, `tax.FlexDownloadServiceTest`,
   `tax.SettlementDayRatesServiceTest`, `tax.CapitalGainsTaxServiceTest`, `tax.TaxConfirmationServiceTest`,
   `tax.TaxesReadServiceTest`, `exchangerates.ExchangeRateDownloadServiceTest`, `sync.StockSplitDetectionServiceTest`,
@@ -1111,10 +1062,10 @@ Things that are easy to break:
 `portfolioboss.calculation` holds only the computation — split on 2026-10-09 at the user's request, since most of its
 files were not calculations: `HoldingHistory`, `ClosedPosition`, `TradeFact`, for the investors `PositionTrades`,
 `InvestorPart`, `CashMovementFact`, `InvestorSummary`, `InvestorSummaryCalculator`, for the momentum `Momentum`, for the
-analysis `ConsensusCalculator`, `AnalystTrendCalculator` and `SignalCalculator`, for the Recommendations page
-`HotStockCalculator`, `ReturnsCorrelation`, `ScanSchedule`, `AnalystTargetCalculator`, `RecommendationCandidate`,
-`RecommendationCalculator` and `NewsScoreCalculator`, `RiskSignsCalculator` (the risk signs and the timing note, a
-scanned stock's and a holding's), `OrderCommission` (the default commission), and since 2026-11-11 `DailyClosesWithSpy`
+analysis `ConsensusCalculator`, `AnalystTrendCalculator` and `SignalCalculator`, `ReturnsCorrelation`,
+`AnalystTargetCalculator`, `RiskSignsCalculator` (the risk signs and the timing note, a holding's and a listed stock's),
+for the Recommendations lists `TradingDaySchedule` (`ScanSchedule` until 2026-12-01), `RecommendationListSorter`,
+`RecommendationListPicker` and `UpsideToTheAnalystsTarget`, `OrderCommission` (the default commission), and since 2026-11-11 `DailyClosesWithSpy`
 (stored closes with SPY's: a stock's momentum) and `PortfolioWeightsCalculator(openHoldings, cash)` (a holding's share of
 the whole account — the dollar holdings worth more than 0 plus IB's cash, not `netLiquidation` —, the twin of
 `wholeAccountOf` in `ui/src/components/graphs/portfolioWeights.ts`: change both together) — pure Java, no
@@ -1123,8 +1074,9 @@ Spring and no database, so it is unit tested directly. What it computes on comes
 **`model`** — the values the
 whole app shares: the enums the entities and the JSON share with the computation (`TradeSide`, `HoldingStatus`,
 `CashMovementType`), the warnings (`HoldingWarning`, `HoldingWarningType`, `InvestorWarning`, `InvestorWarningType`), the
-labels (`MomentumLabel`, `AnalystTrend`, `HoldingSignal`, `HotStockLabel`, `RiskSign`, `NotPickableReason`),
-`AnalystConsensus`, and the news score's parts with their points (`WeighedNewsEvent`, `WeighedAnalystMove`) (see
+labels (`MomentumLabel`, `AnalystTrend`, `HoldingSignal`, `RiskSign`), `AnalystConsensus`, and the Recommendations
+lists' `RecommendationList`, `ScreenedStock`, `RuleInWords` and `RecommendationCheck` (the old page's `HotStockLabel`,
+`NotPickableReason`, `WeighedNewsEvent` and `WeighedAnalystMove` were deleted on 2026-12-01) (see
 Conventions for which package uses which).
 A holding's
 `firstBuyDate`, `lastSellDate`, `holdingDays` and closed positions are derived from its `trade` rows, never stored:
@@ -1208,72 +1160,45 @@ computes the figures from them, so only `of` is static. Things that are easy to 
   `monthsInMarket()` is 12 when that close is at most a week after a year back — otherwise the whole months a young stock
   has traded (the user chose that over "unknown"). IB sends no more than a year, so a ten-year-old stock shows 12 too.
 
-The Recommendations rules (RECOMMENDATIONS_TODO.md, decision 1) are derived on every read from the stored closes, like the
-momentum. `HotStockCalculator(momentum)`: `hasLongUpwardTrend()` — the last close above the 200-day average and the
-50-day above the 200-day (`null` under 200 closes) —, then `label()` (`model.HotStockLabel`) by `percentAboveSma50()`:
-`HOT` 0–15% (15 inclusive), `TOO_HOT` above, `CORRECTING` below, `null` without the long trend; `pulledBack()` — `HOT`
-only, 5–15% below `high52Weeks` —, `recovering()` — the year's return below 0, a mark, not a filter —, and
-`comparePlaceInList(other)`, the page's order as an ordinary method (`HotStockCalculator::comparePlaceInList` sorts): the
-lists in the enum's order, within `HOT` pulled back first, then the higher score, then the less stretched; within the
-other two the closest to the 50-day average first (the user's choice). `ReturnsCorrelation(closes, otherCloses)`:
+Two rules the Recommendations lists keep from the old page (RECOMMENDATIONS_TODO.md, decisions 1 and 3; its hot-stock
+rule, `HotStockCalculator`, was deleted with it on 2026-12-01). `ReturnsCorrelation(closes, otherCloses)`:
 `coefficient()`, Pearson's correlation of the daily returns on the dates both have a close (each return from the previous
 shared date, so a missing date is left out of both), `null` under 100 shared dates or when a price never moved;
-`movesTogether()` from 0.7. `ScanSchedule(lastScannedAt, now)`: `isScanDue()` — before the first scan, or when the latest
-New York close (`latestMarketClose()`, 16:00 on a weekday, holidays unknown) came after the last scan: once a trading day,
-measured in New York because the market closes late in the evening here. The thresholds (15%, 5–15%, 0.7, 100 days) are
-opening numbers the measurement of session 5 is meant to test.
+`movesTogether()` from 0.7 — a listed stock's holdings it moves with. `TradingDaySchedule(lastDoneAt, now)`
+(`ScanSchedule(lastScannedAt, now)` until 2026-12-01, when the scan it was named after left): `isDue()` — before the first
+time, or when the latest New York close (`latestMarketClose()`, 16:00 on a weekday, holidays unknown) came after the last
+time: once a trading day, measured in New York because the market closes late in the evening here — the lists' download
+and their stocks' closes. The thresholds (0.7, 100 days) are opening numbers.
 
 The analysts' target (RECOMMENDATIONS_TODO.md, decision 14, session 4ב, 2026-10-29) is derived on every read too, from the
 stored Dow Jones targets: `AnalystTargetCalculator(targets, lastClose, scanDate)` — `latestTargetOfEachFirm()` (each
-firm's latest target of the half year before the scan's day, that day's first one included — `AnalystPriceTarget
+firm's latest target of the half year before the day counted from, that day's first one included — `AnalystPriceTarget
 .MONTHS_COUNTED` —, the newest first), `firmCount()`, `medianTarget()` (the middle one, or the average of the two in the
 middle; `null` under **3 firms** — an opinion, not a target, the user's rule), `upsidePercent()` against the last close,
-and `hasEnoughUpside()` — **15%** or more, exactly 15% included through a `ROUNDING_TOLERANCE` as in `HotStockCalculator`
-($115 against $100 is 14.999999999999991%). The short list is the first 10 HOT stocks with enough upside
-(`RecommendationsReadService.shortListOfLatestScan()`, an `api.ShortList(scanId, hotStockCount, withEnoughUpsideCount,
-candidates)`), so the list's order decides who is analyzed only when more than 10 pass. Things that are easy to break:
+and `hasEnoughUpside()` — **15%** or more, exactly 15% included through a `ROUNDING_TOLERANCE` ($115 against $100 is
+14.999999999999991%). Since 2026-12-01 only a holding's (`HoldingResponse.analystTarget`, counted back from the last
+sync's day — the parameter is still named `scanDate`); the old page's short list — the first 10 HOT stocks with enough
+upside — went with it. Things that are easy to break:
 - The **median, not the average** (the user's choice after it was found): a target is in the price terms of its own day,
   and CRWD split 1:4 in July 2026 — its firms' targets $600–825 before, $230–300 after, IB's closes already adjusted. With
   some firms not updated since, the average came out +4.8%, the median −5.8%. A limit on a target's distance from its
   day's close doesn't separate them: real targets reached 2.85 times the close (ASST, NIQ), the pre-split ones began at 2.3.
-- On the 41 HOT stocks of 2026-10-27: 7 with enough upside (SNOW, PRCH, ADPT, PLTR, PENG, ASST, HPE), and on the 11 that had
+- On the old page's 41 HOT stocks of 2026-10-27: 7 with enough upside (SNOW, PRCH, ADPT, PLTR, PENG, ASST, HPE), and on the 11 that had
   a MarketBeat consensus too, the two on the same side of 15% every time (decision 14 has the comparison with Tavily: 47
   of its 59 moves with a target found in Dow Jones the same, none contradicting).
 
-The recommendation (RECOMMENDATIONS_TODO.md, decisions 5, 13 and 14, sessions 3 and 4ב) is picked by code.
-`RecommendationCandidate(candidateId, hotStock, analystTarget, stock, analysis)` — a scanned stock as the pick sees it: its
-`AnalystTargetCalculator`, Finnhub's `Stock` and Claude's `StockAnalysisResult`, the last two `null` without one — gives
-`riskSigns()`, `hasCompanyFacts()` and `reportsWithin14Days(today)` through `RiskSignsCalculator(stock, momentum)`
-(MY_HOLDINGS_TODO.md, session 2: the rules taken out unchanged so that a holding has them too — Finnhub's answer and
-the closes are all they need; `momentum` may be `null`, a holding without closes): `riskSigns()` (`model.RiskSign`, in
-its order: `LOSES_MONEY` net
-margin below 0, `HIGH_DEBT` debt more than twice the equity, `EXPENSIVE` P/E above 50, `REVENUE_FALLING` growth below 0,
-`RECOVERING` from `Momentum.lowerThanAYearAgo()` — the year's return below 0, which `HotStockCalculator.recovering()`,
-the page's mark, reads too; a figure Finnhub didn't give raises no sign — a loss-making company
-has no P/E), `hasCompanyFacts()` (at least one of the four figures: without any, "no sign" only means "not checked", and
-the stock can't be picked — the user's rule) and `reportsWithin14Days(today)` (the timing note: a
-report 0–14 days ahead, not a sign); the candidate itself adds `newsScore(today)`.
-`NewsScoreCalculator(newsEvents, recentActions, today).score()` weighs the events
-Claude classified — a partnership or a major contract by its magnitude (`HIGH` 3, `MEDIUM` 2, `LOW` 1, none given = 1),
-every other kind by kind (`GUIDANCE_RAISED` +3, `EARNINGS_BEAT` +2, `REGULATORY_APPROVAL` +2, `PRODUCT_LAUNCH` +1,
-`GUIDANCE_CUT` −3, `EARNINGS_MISS` −2, `SHARE_OFFERING` −2, `LAWSUIT_OR_REGULATION` −2, `NOT_IN_THE_LIST` 0) — and the
-analysts' upgrades (+2) and downgrades (−2) of `recentActions` that state a price target and are from the 30 days before
-`today` (a rating alone moves nothing, as in the trend: the grading services drop out with no list of names).
-`RecommendationCalculator(shortList, today).picks()`: the stocks that `canBePicked` — no `reasonsNotPickable(candidate)`
-(`model.NotPickableReason`, in the order of the checks: `NO_ANALYST_TARGET` or `TARGET_TOO_CLOSE` from the target, then
-`NO_COMPANY_FACTS` or `RISK_SIGNS_TOO_HEAVY` — signs that weigh more than **2** —; a stock can have one of each) —, the
-signs weighed `LOSES_MONEY` 1, `HIGH_DEBT` 2, `EXPENSIVE` 1, `REVENUE_FALLING` 3, `RECOVERING` 1 (the user's weights: the
-risks don't all threaten the same), then the highest `scoreOf` — the news score less the risks' weight — first, on a tie
-the list's order, up to 3; none qualifying is "no recommendation this time". The target and the risk limit are filters,
-never offset by news: the risk limit was 4 until the news could add, and a loss with a debt 16.8 times the equity (3)
-then passed on one partnership. All the weights and limits are opening numbers. Things that are easy to break:
-- The two weight tables are `Map.of`s keyed by enum: a new `RiskSign` or `NewsEventType` without a weight is a
-  `NullPointerException` on the first stock that has it — add both together.
-- Claude was stable on the kinds (three checks of 2026-10-27 on stored searches: 10 of 10) but not on magnitude where the
-  rule didn't fit (an FDA approval `HIGH` then `MEDIUM`, a downgrade `MEDIUM` then `LOW`): that is why only partnerships
-  and contracts have one, and why analysts' moves are counted by the code from `recentActions`, not as news events.
-- The news is one week, and most of it is about the price itself: in the run of 2026-10-27, 3 events across 10 stocks. The
-  score moves the order seldom, and on purpose.
+The risk signs (RECOMMENDATIONS_TODO.md, decision 5) are worked out on every read by `RiskSignsCalculator(stock,
+momentum)` (MY_HOLDINGS_TODO.md, session 2: taken out of the old page's pick so that a holding has them too — the
+company figures and the closes are all they need; `momentum` may be `null`, a holding without closes), for a holding and
+a listed stock alike: `riskSigns()` (`model.RiskSign`, in its order: `LOSES_MONEY` net margin below 0, `HIGH_DEBT` debt
+more than twice the equity, `EXPENSIVE` P/E above 50, `REVENUE_FALLING` growth below 0, `RECOVERING` from
+`Momentum.lowerThanAYearAgo()` — the year's return below 0; a figure the source didn't give raises no sign — a
+loss-making company has no P/E), `hasCompanyFacts()` (at least one of the four figures: without any, "no sign" only means
+"not checked") and `reportsWithin14Days(today)` (the timing note: a report 0–14 days ahead, not a sign). **Shown, never
+counted**: the lists' recommendations don't weigh them (the user's choice). The old page's pick — the signs weighed, a
+news score from Claude's events (`NewsScoreCalculator`), `RecommendationCandidate`, `RecommendationCalculator`,
+`NotPickableReason` — was deleted with it on 2026-12-01; Claude's `newsEvents` and `moveReason` stay in every analysis,
+shown in the drawers.
 
 The stock analysis (AI_ANALYSIS_TODO.md, session 2) lives in `portfolioboss.ai` (console `[ai]` / `[ai error]`).
 `AiKeys` holds the two keys (`@Value("${TAVILY_API_KEY:}")` — the colon's empty default keeps a missing key from stopping
@@ -1323,26 +1248,6 @@ one `saveAll` — each with the very `StockSearches` Claude read (decision 22). 
 `FailedAnalysisResponse(symbol, message)`, stores nothing and keeps its previous analysis. The answer,
 `AnalysisRunResponse(analyzed, failed, tavilyCredits, inputTokens, outputTokens, costUsd)` (a copy constructor from the
 `StockAnalysisRun`), is the same figures as the line.
-
-`api.RecommendationAnalysisService` (2026-10-27, not `@Transactional` either) is the Recommendations page's paid run:
-`analyze(null)` takes the short list — `RecommendationsReadService.shortListOfLatestScan()`: the first 10 `HOT` with the
-analysts' target 15%+ above the last close, in the page's own order (`api.CandidateWithItsList`: a candidate, its list —
-the user's name for it — and, since decision 14, its `AnalystTargetCalculator`) —, `analyze(id)` one
-candidate of any list (not in the latest scan's lists: 404). Keys missing: 503 — and for the full run when neither
-`FINVIZ_TOKEN` nor `FINNHUB_API_KEY` is set too, before anything is sent, since without the company figures no stock can be
-picked. Claude is told the symbol, `"USD"` (NYSE / NASDAQ only) and the last stored close. The company figures are asked
-for beside the pipeline, on a virtual thread of their own, through `sources.SourcesInOrder` — Finviz first, then
-Finnhub (they answer in seconds); a stock no source answers for is analyzed and stored without them — and can't be
-picked. A separate Finnhub stage before the paid analysis was planned and
-dropped (the user's choice, 2026-10-29): the target already cuts the list to a handful, and it would have saved only a
-stock that passes the target and fails on its signs, at the cost of a table for Finnhub's answers without an analysis.
-The analyses are stored with `company_figures`; after the full run `RecommendationCalculator` picks, the `[ai] recommended
-ABCD, WXYZ (of 7 analyzed; 7 of 41 hot stocks have the analysts' target 15% above the price)` or `[ai] no recommendation:
-none of 7 qualified (…)` line is printed, and an `investment_recommendation` row is stored whenever a scan exists — an
-empty one too when no stock had enough upside, with nothing searched or asked (the pipeline prints `[ai] analyzed 0 of
-0`). The answer: `RecommendationAnalysisRunResponse(analysis, picks)` — `picks` of `RecommendationPickResponse
-(candidateId, symbol, riskSigns, reportsWithin14Days, newsScore, score, targetUpsidePercent)`, `null` for one candidate's
-run.
 
 What is decided from an answer is code, derived on every read, so a change of rule applies to old analyses too:
 `ConsensusCalculator(sources, marketPrice).consensus()` (decision 16) chooses **MarketBeat first** — when one of its
@@ -1418,13 +1323,11 @@ netMarginPercent, debtToEquity, peRatio)`, from Finnhub's `revenueGrowthTTMYoy`,
 `totalDebt/totalEquityQuarterly` and `peTTM` (private records under Finnhub's names, the one with a "/" through
 `@JsonProperty`); a figure Finnhub doesn't give is `null`. `Stock` is what Finnhub knows about a stock — not its price,
 name or exchange, which come from IB (`ib.StockContractDetails`, renamed from `StockDetails` on 2026-10-27 so it isn't read
-as "the details of a `Stock`"). The two are deliberately not one type: IB's come with every scan for every stock found,
-Finnhub's only on Analyze for the short list, so half of a merged type would always be empty; they meet side by side in
-`calculation.RecommendationCandidate` — a candidate and its `Stock` —, and the `Stock` is stored in
-`stock_analysis.company_figures`. The Recommendations page's Analyze (since 2026-10-27) and the sync (since 2026-11-05,
-MY_HOLDINGS_TODO.md decision 10, every open holding in USD on each `./run.sh` that reached TWS) ask for it through
-`SourcesInOrder`, Finviz first — that `Stock` stored in the `stock` table's `company_figures`, read by
-`PortfolioReadService` (a holding's `calculation.RiskSignsCalculator`). Things that are easy to break:
+as "the details of a `Stock`"). The two are deliberately not one type: they come from different sources at different
+times, and meet side by side where both are needed. The sync (since 2026-11-05, MY_HOLDINGS_TODO.md decision 10, every
+open holding in USD on each `./run.sh` that reached TWS) asks for it through `SourcesInOrder`, Finviz first — that
+`Stock` stored in the `stock` table's `company_figures`, read by `PortfolioReadService` (a holding's
+`calculation.RiskSignsCalculator`); the old page's Analyze asked for it too, until 2026-12-01. Things that are easy to break:
 - **Finviz's real CSV, read on 2026-11-29** (a screen and `t=AAPL,BRK-B,SPY`): the export is
   `https://elite.finviz.com/export/screener?type=stocks&…&auth=…` (the Elite account's documentation; `export.ashx` still
   answers, with a 301 that a client not following redirects reads as an empty answer), `type=stocks` keeps ETFs out — a
@@ -1436,7 +1339,7 @@ MY_HOLDINGS_TODO.md decision 10, every open holding in USD on each `./run.sh` th
 - **Finviz's "Earnings Date" is the latest report** until Finviz shows the next one (37 of the 40 of a screen were past):
   so `FinvizCompanyFigures` gives no next report, `FinvizStock` / `ScreenedStock` call it `latestOrNextEarningsDate`, and
   the next report of a holding Finviz answered for is Finnhub's (`NextEarningsDateFromFinnhub
-  .addToStocksAnsweredByOtherSources`, one calendar call a stock, from `SyncService` and `RecommendationAnalysisService`;
+  .addToStocksAnsweredByOtherSources`, one calendar call a stock, from `SyncService`;
   the user's call — no socket of its own, no "from" on screen). A listed stock's next report is the screen's date only
   from the download's day on (`RecommendationListsReadService.companyFiguresOf`): Finnhub isn't asked for 120 stocks.
 - Finviz writes a share class with a "-" where IB writes a space ("BRK-B", "BRK B"): `FinvizCompanyFigures` asks Finviz's
@@ -1497,15 +1400,15 @@ and `signal` (appended after it) are the latest analysis and the dot: a `StockAn
 `analystTrend` (the code's since decision 18, under the key that carried Claude's) with `raisedTargetCount` /
 `loweredTargetCount` (appended), and the rest of `StockAnalysisResult` as it is (each action with its
 `sourcePublishedDate`; `moveReason` and `newsEvents` appended at the end on 2026-10-27 — the drawers show the move reason
-under the news, the events only on the Recommendations page, with their points) — or `null`
+under the news, the events only in a listed stock's drawer, without points) — or `null`
 while the holding has never been analyzed, and the
 `HoldingSignal`, `null` without an analysis; `PortfolioReadService` loads the latest analysis of every holding in one
-query. Appended after them (MY_HOLDINGS_TODO.md, session 2, 2026-11-04/05), what a scanned stock has, shown only — none of
-it changes the dot: `analystTarget` (the same `AnalystTargetResponse` as the Recommendations page's, from the holding's
+query. Appended after them (MY_HOLDINGS_TODO.md, session 2, 2026-11-04/05), what the old page's scanned stock had, shown
+only — none of it changes the dot: `analystTarget` (an `AnalystTargetResponse`, from the holding's
 stored Dow Jones targets against IB's latest price, counted back from the last sync's day — `account_state.as_of`),
 `companyInfo` and `industry` (IB's `category`; `sector` is IB's `industry` — the market's names, decision 11). A
 `CompanyInfoResponse(answeredBy, answeredAt, nextEarningsDate, reportsWithin14Days, companyFacts, riskSigns)` (session 3,
-the same record a `HotStockResponse` has; `answeredBy` — "Finviz" or "Finnhub", the Company tab's "From Finviz, answered
+the same record a listed stock's `ListedStockResponse` has; `answeredBy` — "Finviz" or "Finnhub", the Company tab's "From Finviz, answered
 …" — and `answeredAt` in place of `finnhubAnsweredAt` since 2026-11-26) is what the first source answered — its records
 as they are — with the risk signs and the
 timing note worked out on this read, built once, by its copy constructor from a `RiskSignsCalculator` (which holds
@@ -1522,54 +1425,21 @@ before the first analysis. `asOf` is an ISO-8601 string. `portfolioboss.utils.Ut
 Jackson writes the *string* `"NaN"`, which breaks the UI's `number | null` types. The port is `server.port`
 in `application.properties`; `ui/vite.config.ts` proxies `/api` to it.
 
-`RecommendationsController` serves `GET /api/recommendations` through `RecommendationsReadService`
-(`@Transactional(readOnly = true)`): 503 before the first scan, then 200 with `Cache-Control: no-store` and a
-`RecommendationsResponse(scannedAt, candidateCount, hotStocks, tooHotStocks, correctingStocks, latestRecommendation)`
-built from the latest scan — the closes of its stocks, of the open holdings and of SPY in one query; a stock with no
-closes or no long upward trend is in no list but counted in `candidateCount`. A `HotStockResponse` is the candidate's row
-(`candidateId`, `conId`, `symbol`, `companyName`, `exchange`, `industry`, `category`), `label`, its `MomentumResponse`
-(the price is its `lastClose`), `percentAboveSma50`, `pulledBack`, `recovering`, `correlations` — the 3 highest with open
-holdings, never with itself, as `CorrelationResponse(holdingId, symbol, coefficient, movesTogether)` — and
-`heldByInvestorIds` (the `partsByInvestor` keys of the holding it is, if any); appended in session 3: `analysis` (a
-`StockAnalysisResponse`, the stock's latest **by conId, from any scan** — decision 12, so a new scan, once a trading day,
-doesn't hide what was paid for —, consensus against the last close; two queries: the analyses, then
-`ScanCandidateRepository.findAllById` for which stock each was), `companyInfo` (the `CompanyInfoResponse` a holding has,
-since MY_HOLDINGS_TODO.md session 3 in place of four flat keys: Finnhub's answer stored with that analysis, the analysis's
-`analyzedAt` as its time, built from `RecommendationCandidate.riskSignsCalculator()` — the same calculator the pick
-weighs —, the timing note from the latest scan's date, not the clock; `null` while never analyzed, or when Finnhub
-didn't answer with the analysis) and `newsScore` (from the analysis's own date, as the pick weighed it; `null` never
-analyzed); appended in session 4, so that the page shows the rule's verdict without holding a weight:
-`weighedNewsEvents` (every event of the analysis with its points, `model.WeighedNewsEvent(event, points)` — 0 for
-`NOT_IN_THE_LIST`) and `countedAnalystMoves` (`model.WeighedAnalystMove(action, points)`, only the moves that count),
-both from `NewsScoreCalculator`'s `weighedNewsEvents()` / `countedAnalystMoves()`, which `score()` now sums, and empty
-while never analyzed; `riskWeight` and `score` (`RecommendationCalculator.riskWeightOf` / `scoreOf`, `null` like
-`companyInfo.riskSigns`) and `canBePicked` (`RecommendationCalculator.canBePicked`, public since; false without Finnhub's figures) —
-asked of a `RecommendationCalculator` of that one stock, since none of it depends on the rest of a short list; appended
-in session 4ב (decision 14): `analystTarget` (an `AnalystTargetResponse(medianTarget, upsidePercent, hasEnoughUpside,
-firmCount, latestTargetOfEachFirm)` — the last a list of `ib.AnalystPriceTarget` as it is, `publishedAt` a local
-date-time —, known for every stock before any analysis), `inShortList` (the same short list the full run takes) and
-`reasonsNotPickable` (`model.NotPickableReason`s, in their order; `canBePicked` is "none").
-`latestRecommendation` is a `LatestRecommendationResponse(recommendedAt, scannedAt, picks)` — its own scan's
-date, and `PickedStockResponse(candidateId, conId, symbol)`s in order, found in today's lists by `conId` — or `null`
-before the first full run. No cost estimate here: the page quotes `/api/portfolio`'s `estimatedAnalysisCost` × the
-stocks marked `inShortList`, the same work per stock. `ui/src/types/recommendations.ts` mirrors them. `ScanController` /
-`ScanService` serve `POST /api/scans` (JSON only, `{}`): `TwsReader.readScan()`, then `PortfolioSyncService.syncScan`, and
-200 with a `ScanRunResponse(scannedAt, candidateCount)`; `TwsBusyException` is 409, `TwsUnavailableException` 503, its
-user's message as the `detail` — `ApiErrorHandler`'s, since 2026-11-11. `ScanService` is not `@Transactional`: no
-connection waits on TWS.
-
 Sync now (MY_HOLDINGS_TODO.md session 5א, decision 14, 2026-11-11; browser-checked by him against TWS the same day):
-`SyncController` / `api.SyncService` serve `POST /api/syncs` (JSON only, `{}` — `SyncRequest`): `syncNow()` —
-`isScanDue()`, `TwsReader.readPortfolioUnlessBusy`, then `storeWithFinnhubData` (Finnhub, `PortfolioSyncService.sync`,
-and `PortfolioSyncedEvent`) — and 200 with a `SyncRunResponse(syncedAt, holdingCount)`; 409 / 503 as for a scan. The
-startup runs the same flow through `syncAtStartup()` (it waits for a reading already running, and TWS off is a console
-line, not an error). Not `@Transactional`, like `ScanService`. Its time was not measured (the console has no times).
+`SyncController` / `sync.SyncService` serve `POST /api/syncs` (JSON only, `{}` — `SyncRequest`): `syncNow()` — the
+lists' download when due and what TWS is asked for them (`listedStocksToRead`), `TwsReader.readPortfolioUnlessBusy`,
+then `storeWithCompanyFigures` (the company figures, `PortfolioSyncService.sync`), the lists' contracts found, and
+`PortfolioSyncedEvent` — and 200 with a `SyncRunResponse(syncedAt, holdingCount)`; 409 while another reading runs, 503
+when TWS can't be read. The startup runs the same flow through `syncAtStartup()` (it waits for a reading already
+running, and TWS off is a console line, not an error). Not `@Transactional`: no connection waits on TWS. The console
+gives the contract details' times since 2026-12-01 (`[ib] contract details received for 5 of 5 holdings in 1s`), not
+the whole sync's.
 
 The alerts (MY_HOLDINGS_TODO.md session 5ב, decisions 14–17, 2026-11-11) are a package of their own, `portfolioboss.alerts`
 (console `[alerts]` / `[alerts error]`; the user's ask — "the files spread over the packages is really bad"): its data,
 rules, tables, service, controller and its `request/` and `response/`. It sits **on top**: it uses `db` (since
 2026-11-30 the latest download of the Recommendations lists, in place of the old page's short list through `api`),
-`calculation`, `ib`, `sources` and `model`, and nothing uses it — the sync tells it through a Spring application event (`api.PortfolioSyncedEvent`, published
+`calculation`, `ib`, `sources` and `model`, and nothing uses it — the sync tells it through a Spring application event (`sync.PortfolioSyncedEvent`, published
 by `SyncService`; `alerts.AlertsAfterSync` listens with `@EventListener`, a class of its own because a call from inside
 `AlertService` to its own `@Transactional` method would skip the transaction), and the bell has its own `GET /api/alerts`
 (`/api/portfolio` doesn't carry the alerts). `AlertType` holds the nine kinds — `MOMENTUM_TURNED_WEAK`,
@@ -1579,7 +1449,7 @@ by `SyncService`; `alerts.AlertsAfterSync` listens with `@EventListener`, a clas
 alerts deleted, the new kind on even though he had turned the old one off) — each with its default number and
 `ThresholdUnit` (`DAYS` 1–60 whole, `PERCENT` 1–100);
 `AlertSettings` is the saved `alert_setting` rows, a type never saved on and with its default. A check
-(`AlertService.checkAlerts()`, after every sync and after the settings are saved — not after Scan again) builds, for every
+(`AlertService.checkAlerts()`, after every sync and after the settings are saved) builds, for every
 holding of the account, a `HoldingAlertsCalculator(holding, status, momentum, finnhubData, analystPriceTargets, warnings,
 percentOfAccount, settings, today)` — today is the last sync's day — whose `conditionsTrueNow()` are `AlertCondition(key,
 symbol, message)`s: the momentum `WEAK`, the close not above the 50- / 200-day average, the next report 0–N days away
@@ -1653,7 +1523,7 @@ Transfers to and from Phoenix appear only there, decision 8, and the tax doesn't
 - `FlexReportStorageService` (`@Transactional`: `storeReport(report, downloadedAt)`, `lastStoredDate()`) and
   `FlexDownloadService.downloadWhatIsMissing(today)` (not transactional; a `ReentrantLock` lets one download through,
   the other prints `skipped`; the periods one after another, a failure stopping the rest), called by
-  `api.SyncService.downloadMissingFlexReports` after the store and the alerts of every sync that reached TWS — not at a
+  `sync.SyncService.downloadMissingFlexReports` after the store and the alerts of every sync that reached TWS — not at a
   startup with TWS off (the user's OK).
 Things that are easy to break:
 - **IB refuses a period that starts or ends on a Saturday or a Sunday** with 1003 "Statement is not available" — IB
@@ -1677,7 +1547,7 @@ Things that are easy to break:
 Session 2 (2026-11-15) adds to `tax` only which days the tax needs a rate of — the rates themselves are the
 `exchangerates` package's (below):
 - `SettlementDayRatesService.downloadMissingDollarRates(today)` (not transactional), called by
-  `api.SyncService.downloadMissingDollarRates` right after the Flex reports — they bring the account's settlement days —
+  `sync.SyncService.downloadMissingDollarRates` right after the Flex reports — they bring the account's settlement days —
   of every sync that reached TWS: the settlement days in dollars of the Flex trades (buys too: a lot's cost in shekels is
   at its buy's rate, decision 11) and cash transactions (`FlexTradeRepository` / `FlexCashTransactionRepository
   .findSettleDatesInCurrency`; a fee is a tax shield), and of the typed trades (`db.TradeRepository
@@ -1690,7 +1560,7 @@ Session 2 (2026-11-15) adds to `tax` only which days the tax needs a rate of —
   a Flex day is already among the Flex trades'.
 
 Session 3 (2026-11-15) is the tax itself, worked out on every call from what is stored — nothing of it is stored —,
-printed after every sync (`api.SyncService.printCapitalGainsTax`, after the rates) and, since session 4, served by
+printed after every sync (`sync.SyncService.printCapitalGainsTax`, after the rates) and, since session 4, served by
 `GET /api/taxes` (below). Pure records, no Spring and no database, in the order the calculation runs (the
 names are the user's — `TaxCalculationTrade` for `TradeForTax`, `SharesSoldFromOneBuy` for a "lot", which he didn't
 understand; "lot" appears nowhere in the code):
@@ -1874,8 +1744,8 @@ him): a split is stored once, and the trades typed in stay as typed and are tran
 - `HoldingEntity.tradesAfterTheSplits(stockSplits)`, `tradeHistory(stockSplits)` and `toPositionTrades(stockSplits)` take
   the splits as a required parameter, so that no reader of a holding's trades forgets them: `PortfolioReadService` (the
   holdings, the closed positions, the investors' cards), `AlertService` (`TRADES_DONT_MATCH_IB`),
-  `RecommendationsReadService` (who holds a scanned stock — worked out once per read) and `CapitalGainsTaxService` (an
-  investor's typed trades). Every reader reads the splits once (`StockSplitRepository.storedStockSplits()`). A manual
+  `RecommendationListsReadService` (who holds a listed stock, through `OpenHoldingsBesideTheStocks` — worked out once per
+  read) and `CapitalGainsTaxService` (an investor's typed trades). Every reader reads the splits once (`StockSplitRepository.storedStockSplits()`). A manual
   position is never translated: no contract, sold before the first sync.
 - `HoldingResponse.stockSplits` (`StockSplitResponse(splitDay, sharesBeforeTheSplit, sharesAfterTheSplit)`) and
   `HoldingResponse.translatedTrades` (`TranslatedTradeResponse(tradeId, quantity, price)`); `ui/src/types/portfolio.ts`
@@ -2111,7 +1981,7 @@ its motion: it leaves with its exit (`useCloseAfterExitAnimation`: `open` turns 
 runs on the element's own `animationend`), and gives what is inside `useCloseDrawer()` for a Cancel or a Save. **The
 pages hold the shell** (Positions, Closed, Recommendations; each drawer exports its label — `holdingDrawerLabelOf`, …)
 and key only the drawer inside it per item, so ‹ › fade the next item in rather than sliding the drawer in again;
-`DrawerFrame` (a holding's, a closed position's, a scanned stock's) is the inside — the header, the tabs
+`DrawerFrame` (a holding's, a closed position's, a listed stock's) is the inside — the header, the tabs
 (`navigation: DrawerNavigation | null`, ‹ › disabled while the first load runs), the panel keyed by its tab. `Modal` does
 the same: its `onSubmit` answers whether the form saved, and the modal then closes itself with its exit — a form never
 calls `onClose` after a save. The first load (stage ג): `OverviewPage` and `PositionsPage` take `snapshot | null` and show
@@ -2244,28 +2114,25 @@ Things that are easy to break:
   `[db] TWS unreachable; serving the portfolio from the last sync, if any` when TWS could not be read; `[db error]` only
   when the sync itself fails, which is also the only case that still exits the app). The daily closes print
   `[ib] requesting a year of daily closes for N contracts` and `[ib] daily closes received for N of M contracts`. The
-  scan prints `[ib] scanning for hot stocks: …`, `[ib] requesting the contract details of N stocks`, `[ib] scans found N
-  stocks, M of them on NYSE or NASDAQ`, `[ib] left out, not on NYSE or NASDAQ: XYZ (ARCA), …` when any is, `[ib] scan
-  skipped: …` when none is due and `[ib] scan unavailable: no scan answered`; its Dow Jones headlines `[ib] requesting
-  half a year of Dow Jones headlines for N stocks`, `[ib] Dow Jones headlines still missing after 20s; keeping what
-  arrived` when a round runs late, and `[ib] analysts' price targets: N in the Dow Jones headlines of M of K stocks`;
-  storing it, `[db] stored a scan of N stocks` and `[db] stored N analysts' price targets for M stocks`. The holdings'
-  (MY_HOLDINGS_TODO.md, session 2) print `[ib] requesting the contract details of N stocks` a second time (for the
-  holdings the scan didn't ask about), `[ib] contract details received for N of M holdings`, `[ib] analysts' price
-  targets of the holdings: N for M of K holdings`, then `[sources] company figures of N stocks: Finviz 7, Finnhub 2, no
-  answer 1` and `[db] stored the company figures of N holdings`. The Recommendations lists print, before TWS,
+  holdings (MY_HOLDINGS_TODO.md, session 2) print `[ib] requesting the contract details of N stocks`, `[ib] contract
+  details received for N of M holdings in Ns`, `[ib] requesting half a year of Dow Jones headlines for N holdings`,
+  `[ib] Dow Jones headlines still missing after 20s; keeping what arrived` when a round runs late, `[ib] analysts' price
+  targets of the holdings: N in the Dow Jones headlines of M of K holdings`, then `[sources] company figures of N stocks:
+  Finviz 7, Finnhub 2, no answer 1`, `[db] stored N analysts' price targets for M stocks` and `[db] stored the company
+  figures of N holdings`. A wait for contract details that ends before every request did — IB silent for 15s, or 3
+  minutes passed — prints `[ib] contract details still missing after 47s; keeping what arrived` (`contracts` for the
+  lists' symbols). The old page's scan lines (`[ib] scanning for hot stocks`, `[ib] scan skipped`, `[db] stored a scan`)
+  are gone since 2026-12-01. The Recommendations lists print, before TWS,
   `[recommendationlists] Finviz: fast growth 40 of 40, slow growth 40 of 453, value 34 of 247 stocks` (each list's first
   40 after its sort, of what its screen passed) and `[recommendationlists] recommended: fast growth FENC, DCTH, DDOG · slow
   growth none · value VICI`, or `[recommendationlists] Finviz
   skipped: the lists were downloaded at 26.11 23:05, after the latest US market close`, or `[recommendationlists error]
   the lists were not downloaded from Finviz: …` (the sync goes on); in the reading `[ib] requesting the contracts of N
-  stocks by their symbols` and `[ib] contracts found for N of M symbols; not found: XYZ, …`; and every sync's closes
+  stocks by their symbols` and `[ib] contracts found for N of M symbols in Ns; not found: XYZ, …`; and every sync's closes
   `[ib] requesting a year of daily closes for N contracts, in R rounds of up to 50`.
   The
   analysis prints `[ai] analysis ready` (or `[ai] analysis off: … is not set`) at startup, `[ai] analyzed N of M stocks:
-  N Tavily credits, N input and N output tokens, $N` per run, and `[ai error] SYMBOL: why` for a stock that failed; the
-  Recommendations page's full run then `[ai] recommended ABCD, EFGH, WXYZ (of 7 analyzed; 7 of 41 hot stocks have the
-  analysts' target 15% above the price)` or `[ai] no recommendation: none of 7 qualified (…)`. Finnhub prints `[finnhub] Finnhub off: FINNHUB_API_KEY is not set (config/local.env)` at startup
+  N Tavily credits, N input and N output tokens, $N` per run, and `[ai error] SYMBOL: why` for a stock that failed. Finnhub prints `[finnhub] Finnhub off: FINNHUB_API_KEY is not set (config/local.env)` at startup
   when its key is missing, and nothing when it is set; `[finnhub error] SYMBOL: why` when a call fails during a run.
   Finviz prints `[finviz] Finviz off: FINVIZ_TOKEN is not set (config/local.env)` at startup without its token; a source
   that fails as a whole, `[sources error] Finviz could not give the company figures: …`.
@@ -2305,9 +2172,10 @@ Things that are easy to break:
   sockets and their records at its root, a folder per source — `finviz`, `finnhub` —, each folder using the root and
   `exceptions` and `utils`, never another folder: `ArchitectureTest` checks its folders for cycles) is a source of data like
   `ib`, used by `calculation`, `db`, `model` and the flows. `recommendationlists` (2026-11-26, the Recommendations lists'
-  download) is a flow **under** `sync`, like `tax`: `sync.SyncService` calls it, so it must never use `sync` — which is
-  why it isn't in `recommendations`, which uses `sync` (`ScanService`); it uses `db`, `model`, `calculation`
-  (`ScanSchedule`, `calculation.recommendations`' sorter and picker) and `sources.finviz`, and `api.recommendations`
+  download) is a flow **under** `sync`, like `tax`: `sync.SyncService` calls it, so it must never use `sync` (it was
+  kept out of `recommendations` because that package used `sync` then, through the old page's `ScanService`); it uses
+  `db`, `model`, `calculation` (`TradingDaySchedule`, `calculation.recommendations`' sorter and picker) and
+  `sources.finviz`, and `api.recommendations`
   uses its `FinvizScreenOfTheList` (the API may use a flow). `alerts` (2026-11-11) sits on top of them all: it uses `db`
   (the latest download's recommendations, since 2026-11-30), `calculation`, `ib`, `sources` and `model`, and no package
   uses it — `api.SyncService` announces a sync with `PortfolioSyncedEvent` instead of calling it. `tax` (2026-11-15, the
@@ -2343,8 +2211,8 @@ Things that are easy to break:
   pale band so the two read apart. The UI is flat but for one gradient, the Averaging calculator's box of what to know
   (`what-to-know-top` #f5f7fa → `what-to-know-bottom` #fcfdfe, 2026-11-25, his pick): a new color role there too.
 - One entry point: `Main` starts the Spring Boot app, and `TwsPortfolioRunner` runs the startup (its sync is
-  `api.SyncService`'s, shared with Sync now). `ib.TwsReader` owns the TWS host/port/client id and opens each `IbGateway`,
-  one at a time — the startup, Sync now and the Scan again button all read through it. Don't add a second entry point or
+  `sync.SyncService`'s, shared with Sync now). `ib.TwsReader` owns the TWS host/port/client id and opens each `IbGateway`,
+  one at a time — the startup and Sync now both read through it. Don't add a second entry point or
   a second place that connects to TWS.
 - API response types go in `portfolioboss.api.response`, request bodies in `portfolioboss.api.request` (a feature
   package keeps its own: `alerts.request`, `alerts.response`, `tax.request`, `tax.response`); the
@@ -2364,15 +2232,16 @@ Things that are easy to break:
   controllers' constructors and endpoint methods, and `TwsPortfolioRunner`'s constructor. JPA entities' empty
   constructors stay `protected`: Hibernate's lazy-loading stand-in subclass calls them (`private` broke tests). `static`
   only with a real reason — `main`, helper classes with a private constructor (`Utils`, `AppMetadata`, `Benchmark`,
-  `OrderCommission`, `HotStockScan`), a factory that has to compute before the record exists (`HoldingHistory.of`,
+  `OrderCommission`), a factory that has to compute before the record exists (`HoldingHistory.of`,
   `Momentum.of`) — and constants stay `static final`; a helper that doesn't touch fields is still an instance method, and
   a factory that only copies fields is a constructor. A computation with several inputs is a record of those inputs with
   ordinary methods (`InvestorSummaryCalculator`, `ConsensusCalculator(sources, marketPrice).consensus()`,
-  `SignalCalculator`, `HotStockCalculator`, `ScanSchedule(lastScannedAt, now).isScanDue()`), not a
+  `SignalCalculator`, `TradingDaySchedule(lastDoneAt, now).isDue()`), not a
   static method — the user's stated preference (repeated 2026-10-26: avoid static methods as far as possible). He also
   asked for long, meaningful names over short ones, and rejected constructs he found unreadable — a generic method's
   `private <K>` (so `RequestBatch` numbers its own requests and names its type parameters `<Key, Answer>`), and a class
-  named after a rule (`ScanSchedule`, not `ScanOncePerTradingDay`): explain an unfamiliar Java construct before using it.
+  named after a rule (`ScanSchedule` — `TradingDaySchedule` since 2026-12-01 —, not `ScanOncePerTradingDay`): explain an
+  unfamiliar Java construct before using it.
   A helper used by more than one layer —
   `portfolioboss.utils.Utils`, shared by `api`, `db`, `ai` and `calculation` — is the one exception to "narrow package,"
   and lives in its own package rather than being duplicated per layer.
@@ -2394,12 +2263,13 @@ Things that are easy to break:
   and sector (TODO.md's principle 3) and a target-weight calculator — with the new average after a purchase since
   MY_HOLDINGS_TODO.md's session 1 — are in — of the whole account and of each investor's
   own money —, in the UI only. RECOMMENDATIONS_TODO.md's scan, hot-stock lists and page (sessions 1 and 1b), Finnhub's
-  client (session 2), the analysis and recommendation's backend (session 3) and their UI (session 4, with V11 and the
-  first full run from the page) are in, and so is session 4ב (the analysts' target from Dow Jones, decision 14), checked
-  live with V12; the measurement (session 5) comes after. MY_HOLDINGS_TODO.md is the current plan: its sessions 1 (the
+  client (session 2), the analysis and recommendation's backend (session 3), their UI (session 4) and session 4ב (the
+  analysts' target from Dow Jones, decision 14) were built and checked live; the page was replaced by the Finviz lists
+  and its code deleted on 2026-12-01 (Finnhub's client and the Dow Jones target stay, for the holdings), its measurement
+  never built. MY_HOLDINGS_TODO.md is the current plan: its sessions 1 (the
   new average in the Weight tab) and 2 (the holdings' analysts' target, Finnhub's figures and risk signs in the API, the
   sector and industry from IB — V13, V14 —, checked live 2026-11-05) and 3 (their UI, with `companyInfo` shared by a
-  holding and a scanned stock) are in, and so is session 3ב (the Averaging calculator, a sixth page, UI only); session 5
+  holding and, then, a scanned stock) are in, and so is session 3ב (the Averaging calculator, a sixth page, UI only); session 5
   came before 4 (2026-11-11): Sync now (5א, browser-checked) and the alerts with their bell and settings drawer (5ב, V15,
   browser-checked — his first look moved the bell to the left of the name), with no daily run (decision 14)
   and the alerts' channel left for later; session 4 (holdings that move together, a market drop of 20%) waits.
@@ -2413,7 +2283,9 @@ Things that are easy to break:
   plan: session 1, the splits stored from the Flex reports (V20) and the trades translated on every read, is built and
   checked live (2026-11-22); session 2, its UI, is built and browser-checked (2026-11-23). The Recommendations page's
   move to Finviz (its plan outside git) is built up to its page — the lists, their sort and picks, the paid analysis of a
-  listed stock, the alert and the page with its drawer (V21–V24, browser-checked on the demo, 2026-11-30) —; its first
-  run on the real database and the cleanup of the old page's Java are next. HOLDING_DETAILS_TODO.md's sessions 8–9 (detected-change trade drafts, a stale-data banner) are optional
+  listed stock, the alert and the page with its drawer (V21–V24, browser-checked on the demo, 2026-11-30) —, run on the
+  real database since 2026-11-30, and the old page's Java cleaned up on 2026-12-01 (with a symbol without a contract asked
+  for on every sync, and the contract details waited for while IB keeps answering — not checked live yet); next in its
+  plan, the news socket and the star (sessions 4 and 5). HOLDING_DETAILS_TODO.md's sessions 8–9 (detected-change trade drafts, a stale-data banner) are optional
   ideas. There is **no written thesis per holding** (decided 2026-10-06: data, not text): the product is the data on
   each holding that helps decide whether to stay in it — not the IB reader.

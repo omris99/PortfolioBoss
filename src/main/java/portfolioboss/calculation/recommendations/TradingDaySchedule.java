@@ -8,23 +8,24 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 
 /**
- * When {@code ./run.sh} scans for hot stocks again (RECOMMENDATIONS_TODO.md, decision 3): once a trading day — only when
- * the US market has closed since the last scan, since before that IB has nothing new to rank. Measured in New York, not
- * in the local calendar: the market closes late in the evening here, and a morning scan would otherwise block the one
- * after a whole trading day. The market's holidays are not known, so a holiday counts as a trading day: one extra scan,
- * the same as the day before.
+ * Something done once a trading day — the Recommendations lists' download from Finviz, their stocks' daily closes from
+ * IB: due again only when the US market has closed since it was last done, since before that there is nothing new.
+ * Measured in New York, not in the local calendar: the market closes late in the evening here, and a morning run would
+ * otherwise block the one after a whole trading day. The market's holidays are not known, so a holiday counts as a
+ * trading day: one extra run, the same as the day before. The old page's scan for hot stocks was the first to follow it
+ * (RECOMMENDATIONS_TODO.md, decision 3), as {@code ScanSchedule}.
  *
- * @param lastScannedAt when the latest stored scan ran; {@code null} before the first one
- * @param now           the moment of the check
+ * @param lastDoneAt when it was last done; {@code null} before the first time
+ * @param now        the moment of the check
  */
-public record ScanSchedule(Instant lastScannedAt, Instant now) {
+public record TradingDaySchedule(Instant lastDoneAt, Instant now) {
 
     private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
     private static final LocalTime MARKET_CLOSE = LocalTime.of(16, 0);
 
-    /** Due before the first scan, and when the latest market close came after the last scan. */
-    public boolean isScanDue() {
-        return lastScannedAt == null || lastScannedAt.isBefore(latestMarketClose().toInstant());
+    /** Due before the first time, and when the latest market close came after the last time. */
+    public boolean isDue() {
+        return lastDoneAt == null || lastDoneAt.isBefore(latestMarketClose().toInstant());
     }
 
     /** The latest weekday 16:00 in New York at or before {@code now}. */

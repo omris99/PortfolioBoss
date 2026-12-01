@@ -12,13 +12,10 @@ import portfolioboss.db.portfolio.AccountStateEntity;
 import portfolioboss.db.portfolio.AccountStateRepository;
 import portfolioboss.db.portfolio.HoldingEntity;
 import portfolioboss.db.portfolio.HoldingRepository;
-import portfolioboss.db.recommendations.ScanEntity;
-import portfolioboss.db.recommendations.ScanRepository;
 import portfolioboss.ib.AnalystPriceTarget;
 import portfolioboss.ib.DailyClose;
 import portfolioboss.ib.Holding;
 import portfolioboss.ib.PortfolioSnapshot;
-import portfolioboss.ib.Scan;
 import portfolioboss.ib.StockContractDetails;
 import portfolioboss.ib.TwsReading;
 import portfolioboss.model.portfolio.HoldingStatus;
@@ -28,8 +25,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -41,8 +36,8 @@ import java.util.TreeMap;
  * Brings the database up to date with one snapshot from TWS, once per connection. A holding TWS reported is
  * created or refreshed, its sector and industry from its contract details; an open holding TWS no longer reports is
  * marked closed, never deleted, so the trades entered by hand survive. The daily closes read on the same connection
- * (for the momentum), the scan for hot stocks when one ran, the analysts' price targets of its stocks and of the
- * holdings, and the holdings' company figures — Finviz's or Finnhub's — are stored with it.
+ * (for the momentum), the holdings' analysts' price targets and their company figures — Finviz's or Finnhub's — are
+ * stored with it.
  *
  * <p>Everything happens in one transaction: either the whole snapshot is stored or nothing is.
  */
@@ -52,26 +47,18 @@ public class PortfolioSyncService {
     private final HoldingRepository holdingRepository;
     private final AccountStateRepository accountStateRepository;
     private final DailyCloseRepository dailyCloseRepository;
-    private final ScanRepository scanRepository;
     private final AnalystPriceTargetRepository analystPriceTargetRepository;
     private final StockRepository stockRepository;
 
     public PortfolioSyncService(HoldingRepository holdingRepository, AccountStateRepository accountStateRepository,
-                                DailyCloseRepository dailyCloseRepository, ScanRepository scanRepository,
+                                DailyCloseRepository dailyCloseRepository,
                                 AnalystPriceTargetRepository analystPriceTargetRepository,
                                 StockRepository stockRepository) {
         this.holdingRepository = holdingRepository;
         this.accountStateRepository = accountStateRepository;
         this.dailyCloseRepository = dailyCloseRepository;
-        this.scanRepository = scanRepository;
         this.analystPriceTargetRepository = analystPriceTargetRepository;
         this.stockRepository = stockRepository;
-    }
-
-    /** When the latest stored scan ran; empty before the first one. */
-    @Transactional(readOnly = true)
-    public Optional<Instant> lastScannedAt() {
-        return scanRepository.findLatestScannedAt();
     }
 
     /** A sync without daily closes: the ones stored before stay as they are. */
@@ -80,30 +67,23 @@ public class PortfolioSyncService {
         return sync(snapshot, Map.of());
     }
 
-    /** A sync without a scan: the latest stored scan stays the latest. */
-    @Transactional
-    public SyncResult sync(PortfolioSnapshot snapshot, Map<Integer, List<DailyClose>> dailyCloses) {
-        return sync(snapshot, dailyCloses, null);
-    }
-
     /**
      * A sync without the holdings' contract details, analysts' price targets and company figures: what is stored of
      * them stays as it is.
      *
-     * @param dailyCloses by IB contract id — the holdings', SPY's and the scanned stocks', as many as IB sent this
+     * @param dailyCloses by IB contract id — the holdings', SPY's and the listed stocks', as many as IB sent this
      *                    connection
-     * @param scan        {@code null} when no scan ran or answered this connection
      */
     @Transactional
-    public SyncResult sync(PortfolioSnapshot snapshot, Map<Integer, List<DailyClose>> dailyCloses, Scan scan) {
-        return sync(new TwsReading(snapshot, dailyCloses, scan), Map.of());
+    public SyncResult sync(PortfolioSnapshot snapshot, Map<Integer, List<DailyClose>> dailyCloses) {
+        return sync(new TwsReading(snapshot, dailyCloses), Map.of());
     }
 
     /**
      * Everything one {@code ./run.sh} connection read, and the holdings' company figures asked for after it.
      *
-     * @param reading            the portfolio, the closes, the scan ({@code null} when none ran or answered), and each
-     *                           holding's contract details — its sector — and analysts' price targets
+     * @param reading            the portfolio, the closes, and each holding's contract details — its sector — and
+     *                           analysts' price targets
      * @param companyFiguresByConId by contract id, the company figures of each holding a source answered for
      *                              (MY_HOLDINGS_TODO.md, decision 10); a holding missing from it keeps what was stored
      */
@@ -140,49 +120,9 @@ public class PortfolioSyncService {
         System.out.printf("[db] synced %d holdings (%d new, %d updated, %d closed)%n",
                 reportedConIds.size(), addedCount, updatedCount, closedCount);
         storeDailyCloses(reading.dailyCloses());
-        storeScan(reading.scan(), reading.dailyCloses());
-        storeAnalystPriceTargets(analystPriceTargetsOfScanAndHoldings(reading));
+        storeAnalystPriceTargets(reading.holdingAnalystPriceTargetsByConId());
         storeCompanyFigures(companyFiguresByConId);
         return new SyncResult(addedCount, updatedCount, closedCount);
-    }
-
-    /**
-     * The Scan again button: a new scan and the daily closes read with it — its stocks' and SPY's —, without a
-     * portfolio: the holdings stay as the last sync left them. In one transaction, like a sync.
-     */
-    @Transactional
-    public void syncScan(Scan scan, Map<Integer, List<DailyClose>> dailyCloses) {
-        storeDailyCloses(dailyCloses);
-        storeScan(scan, dailyCloses);
-        storeAnalystPriceTargets(scan.analystPriceTargetsByConId());
-    }
-
-    /**
-     * A new row for every scan, never replacing an older one: the measurement compares them over months. Each
-     * candidate is stored with its last close of this run — the price the measurement starts from. Its analysts'
-     * price targets are stored by the caller, with the holdings'.
-     */
-    private void storeScan(Scan scan, Map<Integer, List<DailyClose>> dailyCloses) {
-        if (scan == null) {
-            return;
-        }
-        Map<Integer, DailyClose> lastCloseByConId = new HashMap<>();
-        dailyCloses.forEach((conId, closes) -> lastCloseByConId.put(conId, lastCloseOf(closes)));
-        ScanEntity storedScan = scanRepository.save(new ScanEntity(scan, lastCloseByConId));
-        System.out.printf("[db] stored a scan of %d stocks%n", storedScan.candidates().size());
-    }
-
-    /**
-     * The scanned stocks' targets and the holdings' in one map: a holding the scan found too is in both with the same
-     * targets — its headlines were read once —, and is stored once.
-     */
-    private Map<Integer, List<AnalystPriceTarget>> analystPriceTargetsOfScanAndHoldings(TwsReading reading) {
-        Map<Integer, List<AnalystPriceTarget>> analystPriceTargetsByConId = new HashMap<>();
-        if (reading.scan() != null) {
-            analystPriceTargetsByConId.putAll(reading.scan().analystPriceTargetsByConId());
-        }
-        analystPriceTargetsByConId.putAll(reading.holdingAnalystPriceTargetsByConId());
-        return analystPriceTargetsByConId;
     }
 
     /**
@@ -219,10 +159,6 @@ public class PortfolioSyncService {
         analystPriceTargetRepository.saveAll(rows);
         System.out.printf("[db] stored %d analysts' price targets for %d stocks%n",
                 rows.size(), analystPriceTargetsByConId.size());
-    }
-
-    private DailyClose lastCloseOf(List<DailyClose> closes) {
-        return closes.stream().max(Comparator.comparing(DailyClose::date)).orElse(null);
     }
 
     /**

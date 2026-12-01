@@ -24,10 +24,6 @@ import portfolioboss.ai.SourceConsensus;
 import portfolioboss.ai.StockAnalysisResult;
 import portfolioboss.ai.StockSearches;
 import portfolioboss.db.recommendationlists.ListedStockEntity;
-import portfolioboss.db.recommendations.ScanCandidateEntity;
-import portfolioboss.sources.CompanyFacts;
-import portfolioboss.sources.EarningsDate;
-import portfolioboss.sources.Stock;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -155,55 +151,29 @@ class StockAnalysisRepositoryTest {
         assertThat(readBack.credits()).isEqualTo(5);
     }
 
-    /** A scanned stock's analysis (V10): its row in the scan instead of a holding, and Finnhub's answer with it. */
+    /**
+     * The old Recommendations page's analyses of its scanned stocks stay in the table as history: the holdings' latest
+     * leave them out, and a row of theirs still reads — its own columns are simply not mapped any more.
+     */
     @Test
-    void aScannedStocksAnalysisComesBackWithFinnhubsAnswer() {
-        ScanCandidateEntity candidate = insertScanCandidate(9001, "HOTA");
-        Stock finnhubStock = new Stock("HOTA", new EarningsDate(LocalDate.of(2026, 11, 18), "amc"),
-                new CompanyFacts(62.5, 55.6, 0.12, 48.3), "Finnhub");
-        StockAnalysisEntity stored = stockAnalysisRepository.save(
-                candidateAnalysisOf(candidate, finnhubStock, MONDAY));
-        startReadingFromTheDatabase();
-
-        StockAnalysisEntity readBack = stockAnalysisRepository.findById(stored.id()).orElseThrow();
-        String earningsDate = jdbc.queryForObject(
-                "select company_figures -> 'nextEarningsDate' ->> 'date' from stock_analysis", String.class);
-
-        assertThat(readBack.scanCandidateId()).isEqualTo(candidate.id());
-        assertThat(readBack.holdingId()).isNull();
-        assertThat(readBack.companyFigures()).isEqualTo(finnhubStock);
-        assertThat(readBack.result()).isEqualTo(appleResult());
-        assertThat(earningsDate).isEqualTo("2026-11-18");
-    }
-
-    /** Without Finnhub's answer — no key, or the call failed — the analysis is stored all the same. */
-    @Test
-    void aScannedStocksAnalysisWithoutFinnhubsAnswerIsStored() {
-        ScanCandidateEntity candidate = insertScanCandidate(9001, "HOTA");
-        StockAnalysisEntity stored = stockAnalysisRepository.save(candidateAnalysisOf(candidate, null, MONDAY));
-        startReadingFromTheDatabase();
-
-        assertThat(stockAnalysisRepository.findById(stored.id()).orElseThrow().companyFigures()).isNull();
-    }
-
-    @Test
-    void theLatestAnalysisOfEveryHoldingLeavesOutTheScannedStocks() {
+    void theLatestAnalysisOfEveryHoldingLeavesOutTheOldPagesScannedStocks() {
         long appleHoldingId = insertHolding(265598, "AAPL");
         stockAnalysisRepository.save(analysisOf(appleHoldingId, MONDAY, appleResult()));
-        stockAnalysisRepository.save(candidateAnalysisOf(insertScanCandidate(9001, "HOTA"), null, TUESDAY));
-        stockAnalysisRepository.save(candidateAnalysisOf(insertScanCandidate(9002, "HOTB"), null, TUESDAY));
+        insertAnalysisRow(null, insertScanCandidate(9001, "HOTA"), null);
+        insertAnalysisRow(null, insertScanCandidate(9002, "HOTB"), null);
         startReadingFromTheDatabase();
 
         List<StockAnalysisEntity> latest = stockAnalysisRepository.findLatestOfEveryHolding();
 
         assertThat(latest).extracting(StockAnalysisEntity::holdingId).containsExactly(appleHoldingId);
+        assertThat(stockAnalysisRepository.findAll()).hasSize(3);
     }
 
     /** The table itself keeps a row to one of the two, like a trade's holding or manual position. */
     @Test
     void theTableRefusesARowOfBothAHoldingAndAScannedStock() {
         long appleHoldingId = insertHolding(265598, "AAPL");
-        long candidateId = insertScanCandidate(9001, "HOTA").id();
+        long candidateId = insertScanCandidate(9001, "HOTA");
 
         assertThatThrownBy(() -> insertAnalysisRow(appleHoldingId, candidateId, null))
                 .isInstanceOf(DataIntegrityViolationException.class);
@@ -218,7 +188,7 @@ class StockAnalysisRepositoryTest {
     /** V23: exactly one of the three — a scanned stock's and a listed stock's at once is refused too. */
     @Test
     void theTableRefusesARowOfBothAScannedAndAListedStock() {
-        long candidateId = insertScanCandidate(9001, "HOTA").id();
+        long candidateId = insertScanCandidate(9001, "HOTA");
         long listedStockId = insertListedStock("VELQ", MONDAY).id();
 
         assertThatThrownBy(() -> insertAnalysisRow(null, candidateId, listedStockId))
@@ -243,7 +213,6 @@ class StockAnalysisRepositoryTest {
         assertThat(latest).extracting(StockAnalysisEntity::analyzedAt).containsExactly(MONDAY, TUESDAY);
         assertThat(latest.getLast().listedStockId()).isEqualTo(velqOfTuesday.id());
         assertThat(latest.getLast().holdingId()).isNull();
-        assertThat(latest.getLast().companyFigures()).isNull();
         assertThat(stockAnalysisRepository.findLatestOfEveryHolding()).isEmpty();
     }
 
@@ -302,14 +271,11 @@ class StockAnalysisRepositoryTest {
                 5, new BigDecimal("0.030000"));
     }
 
-    private StockAnalysisEntity candidateAnalysisOf(ScanCandidateEntity candidate, Stock finnhubStock,
-                                                    Instant analyzedAt) {
-        return new StockAnalysisEntity(candidate, finnhubStock, analyzedAt, "claude-sonnet-5-5", appleResult(),
-                appleSearches(), 10500, 900, 5, new BigDecimal("0.030000"));
-    }
-
-    /** A scan of one stock, and that stock's row in it, read back as Hibernate's entity. */
-    private ScanCandidateEntity insertScanCandidate(int conId, String symbol) {
+    /**
+     * A scan of one stock of the old Recommendations page, and that stock's row in it — history no code reads any more,
+     * written straight to the tables; its id.
+     */
+    private long insertScanCandidate(int conId, String symbol) {
         long scanId = jdbc.queryForObject("""
                 insert into scan (scanned_at, scan_codes) values (?, '["SCAN_histPerfRatio3m_DESC"]'::jsonb)
                 returning id
@@ -318,7 +284,7 @@ class StockAnalysisRepositoryTest {
                 insert into scan_candidate (scan_id, con_id, symbol, exchange, rank_by_scan_code)
                 values (?, ?, ?, 'NASDAQ', '{"SCAN_histPerfRatio3m_DESC": 0}'::jsonb) returning id
                 """, Long.class, scanId, conId, symbol);
-        return entityManager.find(ScanCandidateEntity.class, candidateId);
+        return candidateId;
     }
 
     private StockAnalysisEntity listedStockAnalysisOf(ListedStockEntity listedStock, Instant analyzedAt) {

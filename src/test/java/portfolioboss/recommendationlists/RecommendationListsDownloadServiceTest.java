@@ -181,28 +181,59 @@ class RecommendationListsDownloadServiceTest {
 
         assertThat(toRead.symbolsToFind()).containsExactly("BRK B", "VELQ");
         assertThat(toRead.conIdsToReadClosesOf()).isEmpty();
+        assertThat(toRead.readsTheClosesOfEveryStock()).isTrue();
     }
 
     /**
-     * The contracts IB found are stored, and the closes are not read again until the next US market close; then the
-     * contracts known are read, and the symbol not found yet is asked for again.
+     * The contracts IB found are stored, and the closes of the contracts known are read once a trading day: not again
+     * an hour later, again after the next US market close.
      */
     @Test
     void theContractsFoundAreStoredAndTheClosesReadOnceATradingDay() {
-        finvizGives(List.of(finvizStock("VELQ"), finvizStock("NONE")), List.of(), List.of());
-        recommendationListsDownloadService.downloadWhenDue(AFTER_TUESDAYS_CLOSE);
-        ListedStocksToRead toRead = recommendationListsDownloadService.listedStocksToRead(AFTER_TUESDAYS_CLOSE);
-
-        recommendationListsDownloadService.storeContractsFound(toRead, Map.of("VELQ", 7001), AFTER_TUESDAYS_CLOSE);
-        entityManager.flush();
+        firstSyncFindsVelqButNotNone();
 
         assertThat(jdbc.queryForObject("select con_id from listed_stock where symbol = 'VELQ'", Integer.class))
                 .isEqualTo(7001);
-        assertThat(recommendationListsDownloadService.listedStocksToRead(AN_HOUR_LATER))
-                .isEqualTo(ListedStocksToRead.NOTHING);
+        ListedStocksToRead anHourLater = recommendationListsDownloadService.listedStocksToRead(AN_HOUR_LATER);
+        assertThat(anHourLater.conIdsToReadClosesOf()).isEmpty();
+        assertThat(anHourLater.readsTheClosesOfEveryStock()).isFalse();
         ListedStocksToRead nextEvening = recommendationListsDownloadService.listedStocksToRead(AFTER_WEDNESDAYS_CLOSE);
         assertThat(nextEvening.conIdsToReadClosesOf()).containsExactly(7001);
-        assertThat(nextEvening.symbolsToFind()).containsExactly("NONE");
+        assertThat(nextEvening.readsTheClosesOfEveryStock()).isTrue();
+    }
+
+    /**
+     * A symbol IB didn't find is asked for again by the next sync, the same evening — not a trading day later (on
+     * 2026-12-01 IB answered too slowly, and the value list was left without a contract until the next sync).
+     */
+    @Test
+    void aSymbolNotFoundIsAskedForAgainByTheNextSyncTheSameEvening() {
+        firstSyncFindsVelqButNotNone();
+
+        assertThat(recommendationListsDownloadService.listedStocksToRead(AN_HOUR_LATER).symbolsToFind())
+                .containsExactly("NONE");
+    }
+
+    /**
+     * A symbol found by a later sync the same evening gets its contract (its closes come in the same reading), and the
+     * time the closes of every stock were read stays the evening's first sync's; with every symbol found, the next sync
+     * that evening asks IB nothing.
+     */
+    @Test
+    void aSymbolFoundByALaterSyncTheSameEveningIsStoredAndTheClosesStayRead() {
+        firstSyncFindsVelqButNotNone();
+
+        recommendationListsDownloadService.storeContractsFound(
+                recommendationListsDownloadService.listedStocksToRead(AN_HOUR_LATER), Map.of("NONE", 7002),
+                AN_HOUR_LATER);
+        entityManager.flush();
+
+        assertThat(jdbc.queryForObject("select con_id from listed_stock where symbol = 'NONE'", Integer.class))
+                .isEqualTo(7002);
+        assertThat(jdbc.queryForObject("select extract(epoch from closes_read_at)::bigint from stock_lists_download",
+                Long.class)).isEqualTo(AFTER_TUESDAYS_CLOSE.getEpochSecond());
+        assertThat(recommendationListsDownloadService.listedStocksToRead(AN_HOUR_LATER))
+                .isEqualTo(ListedStocksToRead.NOTHING);
     }
 
     /** A symbol IB found once is never asked for again: the next download takes its contract at once. */
@@ -233,6 +264,16 @@ class RecommendationListsDownloadServiceTest {
 
         assertThat(countOf("select count(*) from listed_stock where con_id is not null")).isZero();
         assertThat(countOf("select count(*) from stock_lists_download where closes_read_at is not null")).isZero();
+    }
+
+    /** VELQ and NONE in the fast growth list; Tuesday evening's first sync finds VELQ's contract, and not NONE's. */
+    private void firstSyncFindsVelqButNotNone() {
+        finvizGives(List.of(finvizStock("VELQ"), finvizStock("NONE")), List.of(), List.of());
+        recommendationListsDownloadService.downloadWhenDue(AFTER_TUESDAYS_CLOSE);
+        recommendationListsDownloadService.storeContractsFound(
+                recommendationListsDownloadService.listedStocksToRead(AFTER_TUESDAYS_CLOSE), Map.of("VELQ", 7001),
+                AFTER_TUESDAYS_CLOSE);
+        entityManager.flush();
     }
 
     private void finvizGives(List<FinvizStock> fastGrowth, List<FinvizStock> slowGrowth, List<FinvizStock> value) {

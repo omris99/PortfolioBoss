@@ -10,21 +10,22 @@ import org.hibernate.type.SqlTypes;
 import portfolioboss.ai.StockAnalysisResult;
 import portfolioboss.ai.StockSearches;
 import portfolioboss.db.recommendationlists.ListedStockEntity;
-import portfolioboss.db.recommendations.ScanCandidateEntity;
-import portfolioboss.sources.Stock;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 
 /**
  * One row of the {@code stock_analysis} table: one stock's analysis from one run, never changed afterwards — a
- * holding's, from {@code POST /api/analysis}, a scanned stock's, from the old Recommendations page (V10), or a listed
- * stock's, from the lists of Finviz (V23). Exactly one of {@code holdingId}, {@code scanCandidateId} and
- * {@code listedStockId} is set, which the table checks. All are plain ids, like {@code TradeEntity.investorId}: nothing
+ * holding's, from {@code POST /api/analysis}, or a listed stock's, from the lists of Finviz (V23). Exactly one of
+ * {@code holdingId} and {@code listedStockId} is set. Both are plain ids, like {@code TradeEntity.investorId}: nothing
  * here needs the stock's own row.
  *
- * <p>{@code @JdbcTypeCode(SqlTypes.JSON)} has Hibernate store {@code result}, {@code searchResults} and
- * {@code companyFigures} as JSON in their {@code JSONB} columns and read them back into the records.
+ * <p>The table keeps the old Recommendations page's analyses too, of the stocks its scans found (V10): their
+ * {@code scan_candidate_id} and {@code company_figures} columns are history, read by no code since the page was removed,
+ * and set by no new row — the table's check of exactly one stock still holds.
+ *
+ * <p>{@code @JdbcTypeCode(SqlTypes.JSON)} has Hibernate store {@code result} and {@code searchResults} as JSON in their
+ * {@code JSONB} columns and read them back into the records.
  */
 @Entity
 @Table(name = "stock_analysis")
@@ -34,11 +35,9 @@ public class StockAnalysisEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    /** {@code null} for a scanned or a listed stock's analysis. */
+    /** {@code null} for a listed stock's analysis. */
     private Long holdingId;
-    /** The stock's row in the scan it was analyzed from ({@code scan_candidate}); {@code null} for the others. */
-    private Long scanCandidateId;
-    /** The stock's row in the download of the lists it was analyzed from ({@code listed_stock}); {@code null} for the others. */
+    /** The stock's row in the download of the lists it was analyzed from ({@code listed_stock}); {@code null} for a holding's. */
     private Long listedStockId;
     private Instant analyzedAt;
     private String model;
@@ -52,14 +51,6 @@ public class StockAnalysisEntity {
      */
     @JdbcTypeCode(SqlTypes.JSON)
     private StockSearches searchResults;
-
-    /**
-     * A scanned stock's company figures — its next earnings date and four of the company's figures
-     * (RECOMMENDATIONS_TODO.md, decision 8), from Finviz or Finnhub, the first that answered
-     * (RECOMMENDATIONS_FINVIZ_TODO.md, decision 9); {@code null} when no source answered, and for a holding's analysis.
-     */
-    @JdbcTypeCode(SqlTypes.JSON)
-    private Stock companyFigures;
 
     private int inputTokens;
     private int outputTokens;
@@ -79,21 +70,8 @@ public class StockAnalysisEntity {
     public StockAnalysisEntity(long holdingId, Instant analyzedAt, String model, StockAnalysisResult result,
                                StockSearches searchResults, int inputTokens, int outputTokens, int tavilyCredits,
                                BigDecimal costUsd) {
-        this(holdingId, null, null, null, analyzedAt, model, result, searchResults, inputTokens, outputTokens,
-                tavilyCredits, costUsd);
-    }
-
-    /**
-     * A scanned stock's analysis. It takes the stored row itself, not its id, so that a holding's id can't be passed
-     * by mistake.
-     *
-     * @param companyFigures {@code null} when no source of the company figures answered
-     */
-    public StockAnalysisEntity(ScanCandidateEntity candidate, Stock companyFigures, Instant analyzedAt, String model,
-                               StockAnalysisResult result, StockSearches searchResults, int inputTokens,
-                               int outputTokens, int tavilyCredits, BigDecimal costUsd) {
-        this(null, candidate.id(), null, companyFigures, analyzedAt, model, result, searchResults, inputTokens,
-                outputTokens, tavilyCredits, costUsd);
+        this(holdingId, null, analyzedAt, model, result, searchResults, inputTokens, outputTokens, tavilyCredits,
+                costUsd);
     }
 
     /**
@@ -103,18 +81,15 @@ public class StockAnalysisEntity {
     public StockAnalysisEntity(ListedStockEntity listedStock, Instant analyzedAt, String model,
                                StockAnalysisResult result, StockSearches searchResults, int inputTokens,
                                int outputTokens, int tavilyCredits, BigDecimal costUsd) {
-        this(null, null, listedStock.id(), null, analyzedAt, model, result, searchResults, inputTokens, outputTokens,
+        this(null, listedStock.id(), analyzedAt, model, result, searchResults, inputTokens, outputTokens,
                 tavilyCredits, costUsd);
     }
 
-    private StockAnalysisEntity(Long holdingId, Long scanCandidateId, Long listedStockId, Stock companyFigures,
-                                Instant analyzedAt, String model, StockAnalysisResult result,
-                                StockSearches searchResults, int inputTokens, int outputTokens, int tavilyCredits,
-                                BigDecimal costUsd) {
+    private StockAnalysisEntity(Long holdingId, Long listedStockId, Instant analyzedAt, String model,
+                                StockAnalysisResult result, StockSearches searchResults, int inputTokens,
+                                int outputTokens, int tavilyCredits, BigDecimal costUsd) {
         this.holdingId = holdingId;
-        this.scanCandidateId = scanCandidateId;
         this.listedStockId = listedStockId;
-        this.companyFigures = companyFigures;
         this.analyzedAt = analyzedAt;
         this.model = model;
         this.result = result;
@@ -129,17 +104,12 @@ public class StockAnalysisEntity {
         return id;
     }
 
-    /** {@code null} for a scanned stock's analysis. */
+    /** {@code null} for a listed stock's analysis. */
     public Long holdingId() {
         return holdingId;
     }
 
-    /** {@code null} for a holding's or a listed stock's analysis. */
-    public Long scanCandidateId() {
-        return scanCandidateId;
-    }
-
-    /** {@code null} for a holding's or a scanned stock's analysis. */
+    /** {@code null} for a holding's analysis. */
     public Long listedStockId() {
         return listedStockId;
     }
@@ -158,10 +128,6 @@ public class StockAnalysisEntity {
 
     public StockSearches searchResults() {
         return searchResults;
-    }
-
-    public Stock companyFigures() {
-        return companyFigures;
     }
 
     public int tavilyCredits() {

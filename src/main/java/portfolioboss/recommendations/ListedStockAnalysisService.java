@@ -28,8 +28,7 @@ import java.util.Set;
  * Analyze button, stored as a {@code stock_analysis} row of its {@code listed_stock} row, and counting for nothing in
  * the recommendation (the user's choice of 29.11.2026). No company figures are asked for: they are in the stock's screen.
  *
- * <p>Not {@code @Transactional}, like {@code RecommendationAnalysisService}: no database connection waits on the
- * network. Tavily is sent only the symbol, and Claude the symbol, the currency and the price — nothing about the
+ * <p>Not {@code @Transactional}, like {@code AnalysisService}: no database connection waits on the network. Tavily is sent only the symbol, and Claude the symbol, the currency and the price — nothing about the
  * portfolio.
  */
 @Service

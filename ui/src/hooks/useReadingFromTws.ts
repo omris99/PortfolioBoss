@@ -4,7 +4,7 @@ import { ApiError, errorMessageOf } from '../lib/apiClient';
 /** HTTP 409: another reading from TWS is running — not a failure, the button can be pressed again in a moment. */
 const ANOTHER_READING_RUNS = 409;
 
-/** Where a button that reads TWS stands — Scan again's or Sync now's —; each says it in its own words. */
+/** Where a button that reads TWS stands — Sync now's —; it says it in its own words. */
 export type ReadingFromTwsState =
   | { kind: 'idle' }
   | { kind: 'reading' }
@@ -13,9 +13,9 @@ export type ReadingFromTwsState =
   | { kind: 'failed'; message: string };
 
 /**
- * Runs one reading from TWS — `readFromTws`, Scan again's or Sync now's call to the server —, then `reloadAfterReading`,
- * so "done" shows only once the new data is on the page. A failure keeps the server's words: "TWS is not reachable…",
- * "no scan answered…"; a 409 is "busy", not a failure.
+ * Runs one reading from TWS — `readFromTws`, Sync now's call to the server —, then `reloadAfterReading`, so "done" shows
+ * only once the new data is on the page. A failure keeps the server's words: "TWS is not reachable…"; a 409 is "busy",
+ * not a failure.
  */
 export function useReadingFromTws(readFromTws: () => Promise<unknown>, reloadAfterReading: () => Promise<void>) {
   const [readingState, setReadingState] = useState<ReadingFromTwsState>({ kind: 'idle' });

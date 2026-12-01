@@ -163,7 +163,6 @@ export function TopBar({
               readingState={syncNowState}
               idleText="Sync now"
               readingText="Syncing…"
-              size="small"
               disabled={status === 'loading'}
               className="min-w-[104px]"
               onClick={onSyncNow}

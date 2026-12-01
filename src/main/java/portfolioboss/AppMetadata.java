@@ -9,7 +9,7 @@ import java.time.format.DateTimeFormatter;
  */
 public final class AppMetadata {
 
-    public static final String VERSION = "0.43.0";
+    public static final String VERSION = "0.44.0";
     public static final String APP_NAME = "PortfolioBoss";
 
     private static final String STARTUP_TIME = LocalDateTime.now().format(DateTimeFormatter.ofPattern("ddMMyyyyHHmm"));
@@ -30,6 +30,17 @@ public final class AppMetadata {
 
 /*
  * Changelog:
+ * VERSION 0.44.0: [Old Recommendations page removed, the lists' contracts found reliably]
+ * Sync: no longer scans for hot stocks; the scan's contract details queued ahead of the holdings' and the lists' and, on a slow IB morning, left both without answers.
+ * Old Recommendations page's Java removed: GET /api/recommendations, POST /api/recommendations/analysis and POST /api/scans, with their services, rules and tests.
+ * IbGateway, PortfolioWrapper, TwsReader: no IB scanner subscription any more; a reading is the portfolio, the holdings' details and headlines, the lists' contracts, the closes.
+ * Database: scan, scan_candidate and investment_recommendation stay as history, no longer mapped; StockAnalysisEntity no longer maps a scanned stock's columns.
+ * RecommendationListsDownloadService: a symbol without an IB contract is asked for on every sync, not once a trading day; every stock's closes stay once a trading day.
+ * RequestBatch: contract details are waited for while IB keeps answering, until 15 s of silence or 3 minutes, in place of a fixed 15 s that cut slow answers short.
+ * Console: the contract details' lines give the seconds they took, and a wait that ends early says after how long.
+ * TradingDaySchedule replaces ScanSchedule: once a trading day by the New York close, now for the lists' download and their closes.
+ * ReadingFromTwsButton: one size, Sync now's; TWS's busy message names only a sync or the startup.
+ *
  * VERSION 0.43.0: [Recommendations from Finviz's three lists]
  * FinvizClient: exports from the address of Finviz Elite's documentation, export/screener with type=stocks; export.ashx answered with a redirect, read as empty.
  * NextEarningsDateFromFinnhub: Finviz's Earnings Date is the latest report until it shows the next, so a stock Finviz answered for gets its next report from Finnhub's calendar.

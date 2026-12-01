@@ -1,5 +1,6 @@
 package portfolioboss.ib;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -41,6 +42,11 @@ class RequestBatch<Key, Answer> {
     private final Map<Integer, CountDownLatch> requestsOfItsSendNotFinishedByRequestId = new ConcurrentHashMap<>();
     /** The latest send's count: what {@link #awaitAllFinished} waits on. */
     private volatile CountDownLatch requestsOfTheLatestSendNotFinished = new CountDownLatch(0);
+    /**
+     * When a request of this batch — of any send — last ended, as {@link System#nanoTime()}: the sign that IB is still
+     * answering, which {@link #awaitWhileIbKeepsAnswering} waits on.
+     */
+    private volatile long whenARequestLastEnded = System.nanoTime();
 
     protected RequestBatch(String whatEachRequestReads, int firstRequestId) {
         this.whatEachRequestReads = whatEachRequestReads;
@@ -87,6 +93,7 @@ class RequestBatch<Key, Answer> {
      */
     protected boolean finish(int requestId) {
         if (keyByRequestId.containsKey(requestId) && finishedRequestIds.add(requestId)) {
+            whenARequestLastEnded = System.nanoTime();
             requestsOfItsSendNotFinishedByRequestId.get(requestId).countDown();
             return true;
         }
@@ -116,6 +123,44 @@ class RequestBatch<Key, Answer> {
      */
     protected boolean awaitAllFinished(long timeout, TimeUnit unit) throws InterruptedException {
         return requestsOfTheLatestSendNotFinished.await(timeout, unit);
+    }
+
+    /**
+     * Blocks while IB keeps answering: until every request of the latest send has ended — with its answers or with an
+     * error —, or no request of this batch has ended for {@code longestSilence}, or {@code longestWait} has passed. A
+     * request of an earlier send that ends now counts as IB answering too: IB answers the requests of one kind one after
+     * another, so the latest send waits for its turn while the earlier ones end (the morning of 2026-12-01: the scan's
+     * contract details came about one a second, and the holdings', sent after them, got none in their 15 seconds).
+     *
+     * @return {@code true} when every request of the latest send has ended
+     */
+    protected boolean awaitWhileIbKeepsAnswering(Duration longestSilence, Duration longestWait)
+            throws InterruptedException {
+        CountDownLatch requestsNotFinished = requestsOfTheLatestSendNotFinished;
+        long waitStartedAt = System.nanoTime();
+        long giveUpAt = waitStartedAt + longestWait.toNanos();
+        while (true) {
+            long lastSignOfIb = laterOf(waitStartedAt, whenARequestLastEnded);
+            long stopAt = earlierOf(lastSignOfIb + longestSilence.toNanos(), giveUpAt);
+            long nanosecondsLeft = stopAt - System.nanoTime();
+            if (nanosecondsLeft <= 0) {
+                return requestsNotFinished.getCount() == 0;
+            }
+            if (requestsNotFinished.await(nanosecondsLeft, TimeUnit.NANOSECONDS)) {
+                return true;
+            }
+            // the time ran out: the loop checks whether a request ended meanwhile, which gives IB more time
+        }
+    }
+
+    /** Of two {@link System#nanoTime()} values, the later; compared by their difference, as nanoTime's are. */
+    private long laterOf(long nanoTime, long otherNanoTime) {
+        return otherNanoTime - nanoTime > 0 ? otherNanoTime : nanoTime;
+    }
+
+    /** Of two {@link System#nanoTime()} values, the earlier. */
+    private long earlierOf(long nanoTime, long otherNanoTime) {
+        return otherNanoTime - nanoTime < 0 ? otherNanoTime : nanoTime;
     }
 
     /**

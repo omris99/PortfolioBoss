@@ -13,8 +13,6 @@ import portfolioboss.ib.Benchmark;
 import portfolioboss.ib.DailyClose;
 import portfolioboss.ib.Holding;
 import portfolioboss.ib.PortfolioSnapshot;
-import portfolioboss.ib.Scan;
-import portfolioboss.ib.ScanRow;
 import portfolioboss.ib.StockContractDetails;
 import portfolioboss.ib.TwsReading;
 import portfolioboss.sources.CompanyFacts;
@@ -51,11 +49,6 @@ class PortfolioSyncServiceTest {
     private static final Instant FIRST_RUN = Instant.parse("2026-09-21T08:00:00Z");
     private static final Instant SECOND_RUN = Instant.parse("2026-09-22T08:00:00Z");
     private static final Instant THIRD_RUN = Instant.parse("2026-09-23T08:00:00Z");
-    private static final String THREE_MONTH_SCAN = "SCAN_histPerfRatio3m_DESC";
-    private static final String SIX_MONTH_SCAN = "SCAN_histPerfRatio6m_DESC";
-    /** Made-up stocks a scan found. */
-    private static final int HOTA_CON_ID = 9001;
-    private static final int HOTB_CON_ID = 9002;
 
     @Autowired
     private PortfolioSyncService syncService;
@@ -211,88 +204,7 @@ class PortfolioSyncServiceTest {
         assertThat(storedClosesOf(APPLE_CON_ID)).containsExactly(close(2026, 9, 21, 150.0));
     }
 
-    // ── the scan for hot stocks ─────────────────────────────────────────────────────────────────
-
-    /**
-     * Two made-up stocks: HOTA found by both scans, with closes read in the same run; HOTB found by one, its closes
-     * missing. Each candidate is stored with its last close — the price the measurement starts from.
-     */
-    @Test
-    void storesAScanWithEachCandidatesLastClose() {
-        Scan scan = new Scan(FIRST_RUN,
-                List.of(new ScanRow(THREE_MONTH_SCAN, 4, HOTA_CON_ID, "HOTA"),
-                        new ScanRow(SIX_MONTH_SCAN, 17, HOTA_CON_ID, "HOTA"),
-                        new ScanRow(SIX_MONTH_SCAN, 2, HOTB_CON_ID, "HOTB")),
-                Map.of(HOTA_CON_ID,
-                        new StockContractDetails(HOTA_CON_ID, "NASDAQ", "HOTA INC", "Technology", ""),
-                        HOTB_CON_ID,
-                        new StockContractDetails(HOTB_CON_ID, "NYSE", "HOTB CORP", "Industrials", "Machinery")));
-
-        syncService.sync(snapshotOf(FIRST_RUN, apple(10, 150.0)),
-                Map.of(HOTA_CON_ID, List.of(close(2026, 9, 18, 52.0), close(2026, 9, 17, 50.0))), scan);
-
-        entityManager.flush();
-        Map<String, Object> scanRow = jdbc.queryForMap(
-                "select scanned_at, scan_codes ->> 0 as first_scan_code, jsonb_array_length(scan_codes) as scan_count "
-                        + "from scan");
-        assertThat(instantOf(scanRow, "scanned_at")).isEqualTo(FIRST_RUN);
-        assertThat(scanRow).containsEntry("first_scan_code", THREE_MONTH_SCAN).containsEntry("scan_count", 2);
-        assertThat(candidateRowOf(HOTA_CON_ID))
-                .containsEntry("symbol", "HOTA")
-                .containsEntry("company_name", "HOTA INC")
-                .containsEntry("exchange", "NASDAQ")
-                .containsEntry("industry", "Technology")
-                .containsEntry("category", null)              // IB sent an empty text
-                .containsEntry("rank_in_six_month_scan", "17")
-                .containsEntry("close_at_scan", 52.0);
-        assertThat(candidateRowOf(HOTA_CON_ID).get("close_date")).hasToString("2026-09-18");
-        assertThat(candidateRowOf(HOTB_CON_ID))
-                .containsEntry("close_at_scan", null)
-                .containsEntry("close_date", null);
-    }
-
-    /** Every scan is kept for the measurement; the latest one's time decides whether the next run scans. */
-    @Test
-    void keepsEveryScanAndKnowsWhenTheLatestRan() {
-        syncService.sync(snapshotOf(FIRST_RUN, apple(10, 150.0)), Map.of(), scanOfOneStockAt(FIRST_RUN));
-        startNextRun();
-        syncService.sync(snapshotOf(SECOND_RUN, apple(10, 150.0)), Map.of(), scanOfOneStockAt(SECOND_RUN));
-
-        assertThat(countOf("select count(*) from scan")).isEqualTo(2);
-        assertThat(syncService.lastScannedAt()).contains(SECOND_RUN);
-    }
-
-    @Test
-    void aSyncWithoutAScanStoresNone() {
-        syncService.sync(snapshotOf(FIRST_RUN, apple(10, 150.0)));
-
-        assertThat(countOf("select count(*) from scan")).isZero();
-        assertThat(syncService.lastScannedAt()).isEmpty();
-    }
-
-    /**
-     * Decision 14: a scan stores the targets in its stocks' Dow Jones headlines. The next scan read HOTA's headlines
-     * again — they hold one target now — and HOTB's didn't come: HOTA's are replaced, HOTB's kept.
-     */
-    @Test
-    void storesTheScansPriceTargetsAndReplacesAStocksOnTheNextScan() {
-        syncService.syncScan(scanOfOneStockAt(FIRST_RUN).withAnalystPriceTargets(Map.of(
-                HOTA_CON_ID, List.of(priceTarget("Wells Fargo", 130.0), priceTarget("Barclays", 120.0)),
-                HOTB_CON_ID, List.of(priceTarget("Needham", 80.0)))), Map.of());
-        startNextRun();
-        syncService.syncScan(scanOfOneStockAt(SECOND_RUN).withAnalystPriceTargets(Map.of(
-                HOTA_CON_ID, List.of(priceTarget("Wells Fargo", 140.0)))), Map.of());
-
-        assertThat(countOf("select count(*) from analyst_price_target where con_id = " + HOTA_CON_ID)).isEqualTo(1);
-        assertThat(jdbc.queryForMap("select * from analyst_price_target where con_id = ?", HOTA_CON_ID))
-                .containsEntry("firm", "Wells Fargo")
-                .containsEntry("price_target", 140.0)
-                .containsEntry("previous_price_target", 125.0)
-                .containsEntry("headline", "HOTA Price Target Raised to $140.00/Share From $125.00 by Wells Fargo");
-        assertThat(countOf("select count(*) from analyst_price_target where con_id = " + HOTB_CON_ID)).isEqualTo(1);
-    }
-
-    // ── what a scanned stock has, for the holdings too (MY_HOLDINGS_TODO.md, session 2) ─────────
+    // ── the holdings' sector, analysts' targets and company figures (MY_HOLDINGS_TODO.md, session 2) ─
 
     /**
      * Decision 11: IB's two words, under the market's names — the sector is IB's industry, the industry IB's category
@@ -333,7 +245,7 @@ class PortfolioSyncServiceTest {
     }
 
     /**
-     * The holdings' targets are stored like the scan's: the next sync read Apple's headlines again — one target now —
+     * The holdings' targets, from their Dow Jones headlines: the next sync read Apple's headlines again — one target now —
      * and Microsoft's didn't come, so Apple's are replaced and Microsoft's kept.
      */
     @Test
@@ -352,23 +264,6 @@ class PortfolioSyncServiceTest {
                 .containsEntry("price_target", 140.0);
         assertThat(countOf("select count(*) from analyst_price_target where con_id = " + MICROSOFT_CON_ID))
                 .isEqualTo(1);
-    }
-
-    /** A holding the scan found too has the same targets in both maps — its headlines were read once —: stored once. */
-    @Test
-    void aHoldingTheScanFoundTooHasItsTargetsStoredOnce() {
-        List<AnalystPriceTarget> appleTargets =
-                List.of(priceTarget("Wells Fargo", 130.0), priceTarget("Barclays", 120.0));
-        Scan scanThatFoundApple = new Scan(FIRST_RUN, List.of(new ScanRow(THREE_MONTH_SCAN, 0, APPLE_CON_ID, "AAPL")),
-                Map.of(APPLE_CON_ID, contractDetailsOf(APPLE_CON_ID, "Technology", "Computers")))
-                .withAnalystPriceTargets(Map.of(APPLE_CON_ID, appleTargets));
-        TwsReading reading = new TwsReading(snapshotOf(FIRST_RUN, apple(10, 150.0)), Map.of(), scanThatFoundApple,
-                Map.of(APPLE_CON_ID, contractDetailsOf(APPLE_CON_ID, "Technology", "Computers")),
-                Map.of(APPLE_CON_ID, appleTargets));
-
-        syncService.sync(reading, Map.of());
-
-        assertThat(countOf("select count(*) from analyst_price_target where con_id = " + APPLE_CON_ID)).isEqualTo(2);
     }
 
     /**
@@ -400,12 +295,11 @@ class PortfolioSyncServiceTest {
 
     // ── helpers ─────────────────────────────────────────────────────────────────────────────────
 
-    /** A connection without a scan or closes: the holdings' contract details and targets only. */
+    /** A connection without closes: the holdings' contract details and targets only. */
     private TwsReading readingOf(PortfolioSnapshot snapshot,
                                  Map<Integer, StockContractDetails> holdingContractDetailsByConId,
                                  Map<Integer, List<AnalystPriceTarget>> holdingAnalystPriceTargetsByConId) {
-        return new TwsReading(snapshot, Map.of(), null, holdingContractDetailsByConId,
-                holdingAnalystPriceTargetsByConId);
+        return new TwsReading(snapshot, Map.of(), holdingContractDetailsByConId, holdingAnalystPriceTargetsByConId);
     }
 
     /** In IB's words: its industry is the holding's sector, its category the holding's industry. */
@@ -470,23 +364,10 @@ class PortfolioSyncServiceTest {
         return new DailyClose(LocalDate.of(year, month, day), price);
     }
 
-    /** A candidate's raw row, with where the 6-month scan placed it read out of the JSON column. */
-    private Map<String, Object> candidateRowOf(int conId) {
-        entityManager.flush();
-        return jdbc.queryForMap("select *, rank_by_scan_code ->> ? as rank_in_six_month_scan from scan_candidate "
-                + "where con_id = ?", SIX_MONTH_SCAN, conId);
-    }
-
     /** Raised from 125, on the day of the first run. */
     private AnalystPriceTarget priceTarget(String firm, double target) {
         return new AnalystPriceTarget(LocalDateTime.of(2026, 9, 18, 14, 0), firm, target, 125.0,
-                "HOTA Price Target Raised to $%.2f/Share From $125.00 by %s".formatted(target, firm));
-    }
-
-    private Scan scanOfOneStockAt(Instant scannedAt) {
-        return new Scan(scannedAt, List.of(new ScanRow(THREE_MONTH_SCAN, 0, HOTA_CON_ID, "HOTA")),
-                Map.of(HOTA_CON_ID,
-                        new StockContractDetails(HOTA_CON_ID, "NASDAQ", "HOTA INC", "Technology", "Software")));
+                "AAPL Price Target Raised to $%.2f/Share From $125.00 by %s".formatted(target, firm));
     }
 
     private PortfolioSnapshot snapshotOf(Instant asOf, Holding... holdings) {

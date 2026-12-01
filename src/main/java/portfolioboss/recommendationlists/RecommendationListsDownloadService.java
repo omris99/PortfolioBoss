@@ -4,7 +4,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import portfolioboss.calculation.recommendations.RecommendationListPicker;
 import portfolioboss.calculation.recommendations.RecommendationListSorter;
-import portfolioboss.calculation.recommendations.ScanSchedule;
+import portfolioboss.calculation.recommendations.TradingDaySchedule;
 import portfolioboss.db.recommendationlists.ListedStockEntity;
 import portfolioboss.db.recommendationlists.ListedStockRepository;
 import portfolioboss.db.recommendationlists.StockListsDownloadEntity;
@@ -32,8 +32,8 @@ import java.util.stream.Collectors;
  * The Recommendations page's three lists (RECOMMENDATIONS_FINVIZ_TODO.md, session 2), for the sync: downloaded from
  * Finviz once a trading day, each Finviz row translated into the app's {@link ScreenedStock} — the rest of the app never
  * sees Finviz's record (decision 4) —, each list sorted and cut to its first 40 with its recommendations (session 3), and
- * stored with the IB contracts already known for their symbols; then, once a
- * trading day, what IB is asked for — the contracts not found yet, and the daily closes —, and what it found. While
+ * stored with the IB contracts already known for their symbols; then what IB is asked for — on every sync the contracts
+ * not found yet, once a trading day the daily closes —, and what it found. While
  * Finviz is off nothing is downloaded, and the closes of the lists stored before are still read (decision 10).
  *
  * <p>Not {@code @Transactional} as a whole: no database connection waits on Finviz. Each store is a transaction of its
@@ -60,7 +60,7 @@ public class RecommendationListsDownloadService {
 
     /**
      * The three lists from Finviz, once a trading day: not while Finviz is off — its startup line says so —, and not when
-     * the latest download came after the latest US market close ({@link ScanSchedule}, the scan's rule). The three are
+     * the latest download came after the latest US market close ({@link TradingDaySchedule}). The three are
      * stored together or not at all: a download is the lists of one moment. Never throws: a failure is printed, nothing
      * is stored, and the next sync tries again.
      */
@@ -71,7 +71,7 @@ public class RecommendationListsDownloadService {
         Instant lastDownloadedAt = downloadRepository.findFirstByOrderByDownloadedAtDesc()
                 .map(StockListsDownloadEntity::downloadedAt)
                 .orElse(null);
-        if (!new ScanSchedule(lastDownloadedAt, now).isScanDue()) {
+        if (!new TradingDaySchedule(lastDownloadedAt, now).isDue()) {
             System.out.println("[recommendationlists] Finviz skipped: the lists were downloaded at "
                     + CONSOLE_TIME_FORMAT.format(lastDownloadedAt) + ", after the latest US market close");
             return;
@@ -87,33 +87,50 @@ public class RecommendationListsDownloadService {
     }
 
     /**
-     * What IB is asked for in this sync: the latest download's symbols without a contract, and its contracts' daily
-     * closes — once a trading day, after the latest US market close, whether or not Finviz is connected.
+     * What IB is asked for in this sync: the latest download's symbols without a contract — on every sync, so that a
+     * symbol IB didn't answer for in time is asked again at once, not a trading day later (2026-12-01: the value list
+     * had none until the next sync asked) —, and its contracts' daily closes — once a trading day, after the latest US
+     * market close, whether or not Finviz is connected.
      */
     @Transactional(readOnly = true)
     public ListedStocksToRead listedStocksToRead(Instant now) {
         Optional<StockListsDownloadEntity> latestDownload = downloadRepository.findFirstByOrderByDownloadedAtDesc();
-        if (latestDownload.isEmpty() || !new ScanSchedule(latestDownload.get().closesReadAt(), now).isScanDue()) {
+        if (latestDownload.isEmpty()) {
             return ListedStocksToRead.NOTHING;
         }
         List<ListedStockEntity> listedStocks = latestDownload.get().listedStocks();
-        List<String> symbolsToFind = listedStocks.stream()
+        List<String> symbolsToFind = symbolsWithoutAContract(listedStocks);
+        boolean closesAreDue = new TradingDaySchedule(latestDownload.get().closesReadAt(), now).isDue();
+        if (symbolsToFind.isEmpty() && !closesAreDue) {
+            return ListedStocksToRead.NOTHING;
+        }
+        List<Integer> conIdsToReadClosesOf = closesAreDue ? contractsKnown(listedStocks) : List.of();
+        return new ListedStocksToRead(latestDownload.get().id(), symbolsToFind, conIdsToReadClosesOf, closesAreDue);
+    }
+
+    /** The symbols IB hasn't found a contract for yet, each once — a stock in two lists is one symbol. */
+    private List<String> symbolsWithoutAContract(List<ListedStockEntity> listedStocks) {
+        return listedStocks.stream()
                 .filter(listedStock -> listedStock.conId() == null)
                 .map(ListedStockEntity::symbol)
                 .distinct()
                 .toList();
-        List<Integer> conIdsToReadClosesOf = listedStocks.stream()
+    }
+
+    /** The contracts already found, by this download or an earlier one, each once. */
+    private List<Integer> contractsKnown(List<ListedStockEntity> listedStocks) {
+        return listedStocks.stream()
                 .map(ListedStockEntity::conId)
                 .filter(Objects::nonNull)
                 .distinct()
                 .toList();
-        return new ListedStocksToRead(latestDownload.get().id(), symbolsToFind, conIdsToReadClosesOf);
     }
 
     /**
-     * After a sync that read them: the contracts TWS found for the download's symbols, and when its stocks' closes were
-     * read — the next reading is after the next US market close. A symbol not found stays without a contract, and is
-     * asked for again then. Nothing for {@link ListedStocksToRead#NOTHING}.
+     * After a sync that read them: the contracts TWS found for the download's symbols, and — when the reading read the
+     * closes of every stock — when they were read: the next such reading is after the next US market close. A symbol not
+     * found stays without a contract, and is asked for again on the next sync. Nothing for
+     * {@link ListedStocksToRead#NOTHING}.
      *
      * @param readAt the sync's time, the one {@link #listedStocksToRead} is next asked against
      */
@@ -128,7 +145,10 @@ public class RecommendationListsDownloadService {
                 .filter(listedStock -> listedStock.conId() == null)
                 .filter(listedStock -> conIdsFoundBySymbol.containsKey(listedStock.symbol()))
                 .forEach(listedStock -> listedStock.changeConId(conIdsFoundBySymbol.get(listedStock.symbol())));
-        download.markClosesRead(readAt);   // Hibernate writes the changes at commit
+        if (listedStocksRead.readsTheClosesOfEveryStock()) {
+            download.markClosesRead(readAt);
+        }
+        // Hibernate writes the changes at commit
     }
 
     /** Every list in the order of {@link RecommendationList}; a list that fails fails the download. */

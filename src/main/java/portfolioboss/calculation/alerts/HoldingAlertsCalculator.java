@@ -36,7 +36,7 @@ public record HoldingAlertsCalculator(Holding holding, HoldingStatus status, Mom
                                List<AnalystPriceTarget> analystPriceTargets, List<HoldingWarning> warnings,
                                Double percentOfAccount, AlertSettings settings, LocalDate today) {
 
-    /** So that exactly 15% counts as it should despite floating-point rounding, as in {@code HotStockCalculator}. */
+    /** So that exactly 15% counts as it should despite floating-point rounding, as in {@code AnalystTargetCalculator}. */
     private static final double ROUNDING_TOLERANCE = 1e-9;
 
     /** A date in a message as every screen writes one (round 6): "30/11/2026". */

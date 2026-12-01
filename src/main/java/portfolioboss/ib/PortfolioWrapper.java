@@ -23,16 +23,17 @@ import java.util.concurrent.TimeUnit;
  * Read-only IB callback handler.
  *
  * <p>Extends {@link DefaultEWrapper} (empty implementations of every callback) and overrides only
- * the handful of methods needed to read the account's portfolio, then the scans for hot stocks with the contract details
- * of the stocks they found and their Dow Jones headlines (the analysts' price targets), and then the daily closes of the
- * holdings, of SPY and of those stocks for the momentum. It requests one snapshot of the holdings, prints them, then
- * unsubscribes — and one picture of each scan, then cancels it. It never places, modifies, or cancels an order.
+ * the handful of methods needed to read the account's portfolio, then the holdings' contract details and Dow Jones
+ * headlines (the analysts' price targets), the contracts of the stocks known only by their symbol, and the daily closes
+ * of the holdings, of SPY and of those stocks for the momentum. It requests one snapshot of the holdings, prints them,
+ * then unsubscribes. It never places, modifies, or cancels an order.
  */
 public class PortfolioWrapper extends DefaultEWrapper {
 
     /**
-     * IB status/notice codes that are informational, not real errors. 165 is a scan's "50 out of 990 items retrieved":
-     * taken for an error, it once ended a scan before its rows came (session 0).
+     * IB status/notice codes that are informational, not real errors. 165 is the Historical Market Data Service's
+     * "query message" ("50 out of 990 items retrieved"): taken for an error, it once ended a request before its answers
+     * came (session 0).
      */
     private static final Set<Integer> INFO_CODES = Set.of(
             165, 2104, 2106, 2107, 2108, 2119, 2158, 2100, 2103, 2105, 2110, 2137, 2168, 2169);
@@ -50,17 +51,16 @@ public class PortfolioWrapper extends DefaultEWrapper {
     private volatile boolean connectionFailed = false;
     private volatile PortfolioSnapshot snapshot;
 
-    // After the portfolio, five kinds of requests: the scans (by scan code), the contract details of the stocks they
-    // found, their Dow Jones headlines and the daily closes (all three by contract id), and the contracts of the stocks
-    // known only by their symbol (the Recommendations page's lists). Each batch numbers its requests from its own start,
-    // far enough apart never to meet: two scans, a contract-details request for each stock found, a daily-close request
-    // for each holding, SPY and stock found, a round of headline requests for each page (at most 8 rounds), and a
-    // contract request for each symbol. Nothing else in PortfolioBoss uses request ids.
-    protected static final int FIRST_SCAN_REQUEST_ID = 100;
+    // After the portfolio, four kinds of requests: the holdings' contract details, their Dow Jones headlines and the
+    // daily closes (all three by contract id), and the contracts of the stocks known only by their symbol (the
+    // Recommendations page's lists). Each batch numbers its requests from its own start, far enough apart never to meet:
+    // a contract-details request for each holding, a daily-close request for each holding, SPY and listed stock, a round
+    // of headline requests for each page (at most 8 rounds), and a contract request for each symbol. Nothing else in
+    // PortfolioBoss uses request ids.
     protected static final int FIRST_DAILY_CLOSE_REQUEST_ID = 1000;
     protected static final int FIRST_CONTRACT_DETAILS_REQUEST_ID = 5000;
     protected static final int FIRST_NEWS_REQUEST_ID = 10_000;
-    /** Each round of headline requests numbers from its own thousand: a scan finds at most 100 stocks. */
+    /** Each round of headline requests numbers from its own thousand: far more than the holdings a round reads. */
     protected static final int NEWS_REQUEST_IDS_PER_ROUND = 1_000;
     protected static final int FIRST_CONTRACT_DETAILS_BY_SYMBOL_REQUEST_ID = 30_000;
     /**
@@ -69,7 +69,6 @@ public class PortfolioWrapper extends DefaultEWrapper {
      */
     protected static final Set<String> US_STOCK_EXCHANGES = Set.of("NYSE", "NASDAQ", "AMEX");
     private static final String WHAT_A_NEWS_REQUEST_READS = "Dow Jones headlines of contract";
-    private final RequestBatch<String, ScanRow> scanRequests = new RequestBatch<>("scan", FIRST_SCAN_REQUEST_ID);
     private final RequestBatch<Integer, StockContractDetails> contractDetailsRequests =
             new RequestBatch<>("contract details of contract", FIRST_CONTRACT_DETAILS_REQUEST_ID);
     private final RequestBatch<String, StockContractDetails> contractDetailsBySymbolRequests =
@@ -99,11 +98,7 @@ public class PortfolioWrapper extends DefaultEWrapper {
         return connectionFailed;
     }
 
-    /** The scans' requests: {@code IbGateway} says which to expect, waits for them and reads their rows. */
-    protected RequestBatch<String, ScanRow> scanRequests() {
-        return scanRequests;
-    }
-
+    /** The holdings' contract details: {@code IbGateway} says which to expect, waits for them and reads them. */
     protected RequestBatch<Integer, StockContractDetails> contractDetailsRequests() {
         return contractDetailsRequests;
     }
@@ -189,28 +184,7 @@ public class PortfolioWrapper extends DefaultEWrapper {
         portfolioDownloaded.countDown();
     }
 
-    // ── the scans for hot stocks ────────────────────────────────────────────────────────────────
-
-    /** One row of a scan; a scan's row carries no exchange or sector — those come with the contract details. */
-    @Override
-    public void scannerData(int requestId, int rank, ContractDetails contractDetails, String distance,
-                            String benchmark, String projection, String legsStr) {
-        String scanCode = scanRequests.keyOf(requestId);
-        if (scanCode != null) {
-            Contract contract = contractDetails.contract();
-            scanRequests.addAnswer(requestId, new ScanRow(scanCode, rank, contract.conid(), contract.symbol()));
-        }
-    }
-
-    /** A scan would go on updating its rows every few seconds: cancelled after its first answer, one picture is kept. */
-    @Override
-    public void scannerDataEnd(int requestId) {
-        if (scanRequests.finish(requestId) && client != null && client.isConnected()) {
-            client.cancelScannerSubscription(requestId);
-        }
-    }
-
-    // ── contract details (of the stocks the scans found) ────────────────────────────────────────
+    // ── contract details (of the holdings, and of the stocks known only by their symbol) ─────────
 
     /**
      * One answer to a request by contract id — that contract — or by symbol: every contract of the symbol, of which only
@@ -306,8 +280,7 @@ public class PortfolioWrapper extends DefaultEWrapper {
         // An error for one request of a batch ends only that request — e.g. 162, no market data permission for one
         // contract, which then keeps the closes of an earlier sync.
         for (RequestBatch<?, ?> requestBatch :
-                List.of(scanRequests, contractDetailsRequests, contractDetailsBySymbolRequests, newsRequests,
-                        dailyCloseRequests)) {
+                List.of(contractDetailsRequests, contractDetailsBySymbolRequests, newsRequests, dailyCloseRequests)) {
             if (requestBatch.finishWithError(requestId, errorCode, errorMessage)) {
                 return;
             }

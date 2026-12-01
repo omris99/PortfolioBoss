@@ -225,7 +225,7 @@ body {
   animation: fade-in var(--motion-quick) linear;
 }
 
-/* An icon that turns while something runs: Sync now's and Scan again's ↻, a button's spinner. */
+/* An icon that turns while something runs: Sync now's ↻, a button's spinner. */
 .turning-icon {
   animation: turning 1.2s linear infinite;
 }

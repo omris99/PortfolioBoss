@@ -15,9 +15,9 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Feeds {@link PortfolioWrapper} the callbacks IB would send, so the way it collects positions, scans, contract details,
- * Dow Jones headlines and daily closes is tested without a TWS. No socket is needed: the wrapper only uses its client to unsubscribe and to
- * cancel a scan when one is set.
+ * Feeds {@link PortfolioWrapper} the callbacks IB would send, so the way it collects positions, contract details, Dow
+ * Jones headlines and daily closes is tested without a TWS. No socket is needed: the wrapper only uses its client to
+ * unsubscribe when one is set.
  */
 class PortfolioWrapperTest {
 
@@ -25,12 +25,8 @@ class PortfolioWrapperTest {
     private static final int APPLE_CON_ID = 265598;
     private static final int MICROSOFT_CON_ID = 272093;
     private static final int SPY_CON_ID = 756733;
-    private static final String THREE_MONTH_SCAN = "SCAN_histPerfRatio3m_DESC";
-    private static final String SIX_MONTH_SCAN = "SCAN_histPerfRatio6m_DESC";
 
     // A batch numbers its requests in the order expected, from its first request id.
-    private static final int THREE_MONTH_SCAN_REQUEST_ID = PortfolioWrapper.FIRST_SCAN_REQUEST_ID;
-    private static final int SIX_MONTH_SCAN_REQUEST_ID = PortfolioWrapper.FIRST_SCAN_REQUEST_ID + 1;
     private static final int APPLE_DETAILS_REQUEST_ID = PortfolioWrapper.FIRST_CONTRACT_DETAILS_REQUEST_ID;
     private static final int APPLE_CLOSES_REQUEST_ID = PortfolioWrapper.FIRST_DAILY_CLOSE_REQUEST_ID;
     private static final int SPY_CLOSES_REQUEST_ID = PortfolioWrapper.FIRST_DAILY_CLOSE_REQUEST_ID + 1;
@@ -64,66 +60,15 @@ class PortfolioWrapperTest {
         assertThat(wrapper.snapshot()).isNull();
     }
 
-    // ── the scans ───────────────────────────────────────────────────────────────────────────────
-
-    /** A scan keeps sending updates after its first answer ends; only the first answer is kept. */
+    /** Code 165 is a notice; in session 0, taken for an error, it ended a request before its answers came. */
     @Test
-    void collectsEachScansRowsUntilItsFirstAnswerEnds() throws InterruptedException {
-        wrapper.scanRequests().expect(List.of(THREE_MONTH_SCAN, SIX_MONTH_SCAN));
+    void codeOneSixtyFiveDoesNotEndARequest() throws InterruptedException {
+        int requestId = onlyRequestIdOf(wrapper.contractDetailsRequests().expect(List.of(APPLE_CON_ID)));
 
-        wrapper.scannerData(THREE_MONTH_SCAN_REQUEST_ID, 0, scanned("AAPL", APPLE_CON_ID), "", "", "", "");
-        wrapper.scannerData(THREE_MONTH_SCAN_REQUEST_ID, 1, scanned("MSFT", MICROSOFT_CON_ID), "", "", "", "");
-        wrapper.scannerDataEnd(THREE_MONTH_SCAN_REQUEST_ID);
-        wrapper.scannerData(THREE_MONTH_SCAN_REQUEST_ID, 0, scanned("MSFT", MICROSOFT_CON_ID), "", "", "", "");
-        wrapper.scannerData(SIX_MONTH_SCAN_REQUEST_ID, 0, scanned("MSFT", MICROSOFT_CON_ID), "", "", "", "");
-        wrapper.scannerDataEnd(SIX_MONTH_SCAN_REQUEST_ID);
+        wrapper.error(requestId, 0L, 165, "Historical Market Data Service query message:50 out of 990 items retrieved",
+                "");
 
-        assertThat(wrapper.scanRequests().awaitAllFinished(0, TimeUnit.SECONDS)).isTrue();
-        assertThat(wrapper.scanRequests().answersOfFinishedRequests())
-                .containsOnlyKeys(THREE_MONTH_SCAN, SIX_MONTH_SCAN)
-                .containsEntry(THREE_MONTH_SCAN, List.of(new ScanRow(THREE_MONTH_SCAN, 0, APPLE_CON_ID, "AAPL"),
-                        new ScanRow(THREE_MONTH_SCAN, 1, MICROSOFT_CON_ID, "MSFT")))
-                .containsEntry(SIX_MONTH_SCAN, List.of(new ScanRow(SIX_MONTH_SCAN, 0, MICROSOFT_CON_ID, "MSFT")));
-    }
-
-    @Test
-    void anErrorEndsThatScanWithoutRows() throws InterruptedException {
-        wrapper.scanRequests().expect(List.of(THREE_MONTH_SCAN, SIX_MONTH_SCAN));
-
-        wrapper.scannerData(THREE_MONTH_SCAN_REQUEST_ID, 0, scanned("AAPL", APPLE_CON_ID), "", "", "", "");
-        wrapper.scannerDataEnd(THREE_MONTH_SCAN_REQUEST_ID);
-        wrapper.error(SIX_MONTH_SCAN_REQUEST_ID, 0L, 162, "Historical Market Data Service error message: no scanner", "");
-
-        assertThat(wrapper.scanRequests().awaitAllFinished(0, TimeUnit.SECONDS)).isTrue();
-        assertThat(wrapper.scanRequests().answersOfFinishedRequests()).containsOnlyKeys(THREE_MONTH_SCAN);
-    }
-
-    /** Code 165 comes at the start of a scan; in session 0, taken for an error, it ended the scan before its rows. */
-    @Test
-    void codeOneSixtyFiveDoesNotEndTheScan() throws InterruptedException {
-        wrapper.scanRequests().expect(List.of(THREE_MONTH_SCAN));
-
-        wrapper.error(THREE_MONTH_SCAN_REQUEST_ID, 0L, 165,
-                "Historical Market Data Service query message:50 out of 990 items retrieved", "");
-
-        assertThat(wrapper.scanRequests().awaitAllFinished(0, TimeUnit.SECONDS)).isFalse();
-        wrapper.scannerData(THREE_MONTH_SCAN_REQUEST_ID, 0, scanned("AAPL", APPLE_CON_ID), "", "", "", "");
-        wrapper.scannerDataEnd(THREE_MONTH_SCAN_REQUEST_ID);
-        assertThat(wrapper.scanRequests().answersOfFinishedRequests().get(THREE_MONTH_SCAN)).hasSize(1);
-    }
-
-    /** IB confirms a cancelled scan with an error; by then the scan has ended, and its rows stay. */
-    @Test
-    void anErrorAfterTheScanEndedKeepsItsRows() {
-        wrapper.scanRequests().expect(List.of(THREE_MONTH_SCAN));
-
-        wrapper.scannerData(THREE_MONTH_SCAN_REQUEST_ID, 0, scanned("AAPL", APPLE_CON_ID), "", "", "", "");
-        wrapper.scannerDataEnd(THREE_MONTH_SCAN_REQUEST_ID);
-        wrapper.error(THREE_MONTH_SCAN_REQUEST_ID, 0L, 162,
-                "Historical Market Data Service error message:API scanner subscription cancelled: 100", "");
-
-        assertThat(wrapper.scanRequests().answersOfFinishedRequests().get(THREE_MONTH_SCAN))
-                .containsExactly(new ScanRow(THREE_MONTH_SCAN, 0, APPLE_CON_ID, "AAPL"));
+        assertThat(wrapper.contractDetailsRequests().awaitAllFinished(0, TimeUnit.SECONDS)).isFalse();
     }
 
     // ── contract details ────────────────────────────────────────────────────────────────────────
@@ -141,7 +86,10 @@ class PortfolioWrapperTest {
                 List.of(new StockContractDetails(APPLE_CON_ID, "NASDAQ", "APPLE INC", "Technology", "Computers"))));
     }
 
-    /** The holdings' contract details go out after the scan's, on the same connection: the ids count on. */
+    /**
+     * A batch sent a second time on the same connection — as the holdings' contract details once went out after the old
+     * scan's, and as the daily closes go out in rounds —: the ids count on, and the first send's answers stay.
+     */
     @Test
     void aSecondSendOfContractDetailsCountsOnAndKeepsTheFirstOnesAnswers() throws InterruptedException {
         wrapper.contractDetailsRequests().expect(List.of(APPLE_CON_ID));
@@ -163,14 +111,14 @@ class PortfolioWrapperTest {
     }
 
     /**
-     * The live check of 2026-11-26: the scan's contract details were still coming in at their timeout, and their late
-     * ends ended the holdings' wait before any of the holdings' own requests had ended ("0 of 7"). A late end of the
-     * first send counts for the first send only — its answers are still kept.
+     * The live check of 2026-11-26: the old scan's contract details were still coming in at their timeout, and their
+     * late ends ended the holdings' wait before any of the holdings' own requests had ended ("0 of 7"). A late end of
+     * the first send counts for the first send only — its answers are still kept.
      */
     @Test
     void aLateEndOfTheFirstSendDoesNotEndTheSecondSendsWait() throws InterruptedException {
-        wrapper.contractDetailsRequests().expect(List.of(APPLE_CON_ID));        // the scan's, not ended at its timeout
-        wrapper.contractDetailsRequests().expect(List.of(MICROSOFT_CON_ID));    // the holdings'
+        wrapper.contractDetailsRequests().expect(List.of(APPLE_CON_ID));        // the first send, not ended in time
+        wrapper.contractDetailsRequests().expect(List.of(MICROSOFT_CON_ID));    // the second send
         int microsoftDetailsRequestId = APPLE_DETAILS_REQUEST_ID + 1;
 
         wrapper.contractDetails(APPLE_DETAILS_REQUEST_ID, contractDetails(APPLE_CON_ID, "NASDAQ", "APPLE INC",
@@ -388,14 +336,6 @@ class PortfolioWrapperTest {
     /** The request id of a batch sent for one key. */
     private int onlyRequestIdOf(Map<Integer, ?> keyByRequestId) {
         return keyByRequestId.keySet().iterator().next();
-    }
-
-    /** What a scan's row carries: little more than the contract id and the symbol. */
-    private ContractDetails scanned(String symbol, int conId) {
-        ContractDetails scannedStock = new ContractDetails();
-        scannedStock.contract().symbol(symbol);
-        scannedStock.contract().conid(conId);
-        return scannedStock;
     }
 
     private ContractDetails contractDetails(int conId, String primaryExchange, String companyName, String industry,
