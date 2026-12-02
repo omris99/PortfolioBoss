@@ -1,49 +1,41 @@
 package portfolioboss.ai;
 
 import org.junit.jupiter.api.Test;
+import portfolioboss.sources.SearchResult;
+import portfolioboss.sources.SearchResults;
 
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** The four searches of one stock together: what they cost, and only the results that name it (decision 17). */
+/**
+ * What Claude reads about one stock, together: what it cost in Tavily's credits. Which results are kept is the
+ * pipeline's ({@code AnalysisServiceTest}).
+ */
 class StockSearchesTest {
 
-    private static final SearchResult ABOUT_APPLE = result("Apple (AAPL) price target raised");
-    private static final SearchResult ABOUT_FEDEX = result("FedEx (FDX) price target cut");
+    private static final SearchResult ABOUT_APPLE = new SearchResult("Apple (AAPL) price target raised",
+            "https://example.com/aapl", "2026-10-09", "Apple (AAPL) price target raised.", null);
 
     @Test
     void theCreditsOfTheFourSearchesAddUp() {
-        StockSearches searches = new StockSearches(searchOf(2), searchOf(1), searchOf(1), searchOf(1));
+        StockSearches searches = new StockSearches(tavilySearchOf(2), tavilySearchOf(1), tavilySearchOf(1),
+                tavilySearchOf(1));
 
         assertThat(searches.credits()).isEqualTo(5);
     }
 
-    /**
-     * Each search keeps only the results about the stock, the addresses of the others (decision 22), and its credits,
-     * which were spent either way.
-     */
+    /** RECOMMENDATIONS_FINVIZ_TODO.md, session 4: Finviz's news is the subscription's, not Tavily's credits. */
     @Test
-    void mentioningKeepsInEverySearchOnlyTheResultsAboutTheStock() {
-        StockSearches searches = new StockSearches(searchOf(2, ABOUT_APPLE, ABOUT_FEDEX), searchOf(1, ABOUT_FEDEX),
-                searchOf(1, ABOUT_APPLE), searchOf(1, ABOUT_FEDEX, ABOUT_APPLE));
+    void finvizsNewsCostsNoCredit() {
+        SearchResults finvizNews = new SearchResults(List.of(ABOUT_APPLE), 0, "Finviz");
 
-        StockSearches aboutApple = searches.mentioning("AAPL");
+        StockSearches searches = new StockSearches(tavilySearchOf(2), tavilySearchOf(1), tavilySearchOf(1), finvizNews);
 
-        List<String> fedexLeftOut = List.of(ABOUT_FEDEX.url());
-        assertThat(aboutApple).isEqualTo(new StockSearches(
-                new SearchResults(List.of(ABOUT_APPLE), 2, fedexLeftOut),
-                new SearchResults(List.of(), 1, fedexLeftOut),
-                new SearchResults(List.of(ABOUT_APPLE), 1, List.of()),
-                new SearchResults(List.of(ABOUT_APPLE), 1, fedexLeftOut)));
-        assertThat(aboutApple.credits()).isEqualTo(5);
+        assertThat(searches.credits()).isEqualTo(4);
     }
 
-    private static SearchResults searchOf(int credits, SearchResult... results) {
-        return new SearchResults(List.of(results), credits);
-    }
-
-    private static SearchResult result(String title) {
-        return new SearchResult(title, "https://example.com/" + title.length(), "2026-10-09", title + ".");
+    private static SearchResults tavilySearchOf(int credits) {
+        return new SearchResults(List.of(ABOUT_APPLE), credits, "Tavily");
     }
 }

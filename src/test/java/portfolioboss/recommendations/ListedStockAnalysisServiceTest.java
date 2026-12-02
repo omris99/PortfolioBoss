@@ -12,7 +12,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import portfolioboss.ai.AiKeys;
 import portfolioboss.ai.ClaudeReply;
-import portfolioboss.ai.SearchResults;
 import portfolioboss.ai.Sentiment;
 import portfolioboss.ai.StockAnalysisPipeline;
 import portfolioboss.ai.StockAnalysisResult;
@@ -20,18 +19,25 @@ import portfolioboss.ai.StockAnalysisRun;
 import portfolioboss.ai.StockAnalyzer;
 import portfolioboss.ai.StockToAnalyze;
 import portfolioboss.ai.TavilyClient;
+import portfolioboss.ai.TavilyNews;
 import portfolioboss.db.recommendationlists.StockListsDownloadEntity;
 import portfolioboss.exceptions.AnalysisOffException;
+import portfolioboss.exceptions.FinvizUnavailableException;
 import portfolioboss.exceptions.ListedStockNotFoundException;
 import portfolioboss.ib.DailyClose;
 import portfolioboss.ib.PortfolioSnapshot;
 import portfolioboss.model.recommendations.RecommendationList;
 import portfolioboss.model.recommendations.ScreenedStock;
+import portfolioboss.sources.SearchResults;
+import portfolioboss.sources.finviz.FinvizClient;
+import portfolioboss.sources.finviz.FinvizNews;
 import portfolioboss.sync.PortfolioSyncService;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -43,20 +49,24 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * The paid analysis of a stock of the Recommendations lists (RECOMMENDATIONS_FINVIZ_TODO.md, session 3א2), against the
- * real PostgreSQL test database, with Tavily and Claude replaced by fixed answers ({@code @MockitoBean}): no test
- * searches or calls Claude. A download of two made-up stocks in fast growth: VELQ, whose contract TWS hasn't found yet,
- * and NIMX, whose closes are stored — a rise of 0.5 a day from 100.
+ * real PostgreSQL test database, with Tavily, Finviz and Claude replaced by fixed answers ({@code @MockitoBean}): no
+ * test searches, asks Finviz or calls Claude. The two news sources are the real ones, in their order (session 4),
+ * Finviz without its token unless a test gives it one. A download of two made-up stocks in fast growth: VELQ, whose
+ * contract TWS hasn't found yet, and NIMX, whose closes are stored — a rise of 0.5 a day from 100.
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
-@Import({ListedStockAnalysisService.class, StockAnalysisPipeline.class, PortfolioSyncService.class})
+@Import({ListedStockAnalysisService.class, StockAnalysisPipeline.class, PortfolioSyncService.class, FinvizNews.class,
+        TavilyNews.class})
 class ListedStockAnalysisServiceTest {
 
+    private static final DateTimeFormatter FINVIZ_DATE_AND_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final String ACCOUNT = "U1234567";
     private static final Instant SYNCED_AT = Instant.parse("2026-05-08T12:00:00Z");
     private static final int NIMX_CON_ID = 9002;
@@ -87,7 +97,14 @@ class ListedStockAnalysisServiceTest {
     @MockitoBean
     private StockAnalyzer stockAnalyzer;
 
-    /** The download and NIMX's closes stored; every key set; every search and every call to Claude succeeds. */
+    /** Without a token unless a test gives it one: then it is asked for the news first. */
+    @MockitoBean
+    private FinvizClient finvizClient;
+
+    /**
+     * The download and NIMX's closes stored; every key set but Finviz's; every search and every call to Claude
+     * succeeds.
+     */
     @BeforeEach
     void storeTheListsAndAnswerEveryCall() {
         syncService.sync(new PortfolioSnapshot(ACCOUNT, SYNCED_AT, 100_000.0, 25_000.0, List.of()),
@@ -97,11 +114,56 @@ class ListedStockAnalysisServiceTest {
                 Map.of(), Map.of(RecommendationList.FAST_GROWTH, 2), Map.of("NIMX", NIMX_CON_ID)));
         entityManager.flush();
         given(aiKeys.findMissingKeyName()).willReturn(null);
-        given(tavilyClient.searchAnalystForecasts(anyString())).willReturn(new SearchResults(List.of(), 2));
-        given(tavilyClient.searchMarketBeatAnalystActions(anyString())).willReturn(new SearchResults(List.of(), 1));
-        given(tavilyClient.searchLatestAnalystActions(anyString())).willReturn(new SearchResults(List.of(), 1));
-        given(tavilyClient.searchNews(anyString())).willReturn(new SearchResults(List.of(), 1));
+        given(aiKeys.tavilyApiKey()).willReturn("tvly-made-up-key");
+        given(tavilyClient.searchAnalystForecasts(anyString())).willReturn(tavilySearchOf(2));
+        given(tavilyClient.searchMarketBeatAnalystActions(anyString())).willReturn(tavilySearchOf(1));
+        given(tavilyClient.searchLatestAnalystActions(anyString())).willReturn(tavilySearchOf(1));
+        given(tavilyClient.searchNews(anyString())).willReturn(tavilySearchOf(1));
         given(stockAnalyzer.analyze(any(), any(), any())).willReturn(REPLY);
+        given(finvizClient.finvizSymbolOf(anyString())).willCallRealMethod();
+    }
+
+    /**
+     * RECOMMENDATIONS_FINVIZ_TODO.md, session 4 — the analysis that found no news about DDOG and GAU (30.11.2026): with
+     * Finviz's token VELQ's news is Finviz's headline, and Tavily's news search isn't asked.
+     */
+    @Test
+    void withFinvizsTokenTheNewsIsFinvizs() {
+        given(finvizClient.hasToken()).willReturn(true);
+        given(finvizClient.newsOfOneStockAsCsv("VELQ")).willReturn(
+                finvizNewsOf("VELQ", "Velq Signs a Supply Deal", "GlobeNewswire", LocalDateTime.now().minusDays(2)));
+
+        StockAnalysisRun run = listedStockAnalysisService.analyze(listedStockIdOf("VELQ"));
+        entityManager.flush();
+
+        then(tavilyClient).should(never()).searchNews(anyString());
+        assertThat(run.tavilyCredits()).isEqualTo(4);
+        assertThat(storedNewsSource()).isEqualTo("Finviz");
+        assertThat(jdbc.queryForObject("select search_results -> 'news' -> 'results' -> 0 ->> 'title' "
+                + "from stock_analysis", String.class)).isEqualTo("Velq Signs a Supply Deal");
+    }
+
+    /** Nothing outside the lists may require Finviz, and the analysis isn't the lists: without its token, Tavily's. */
+    @Test
+    void withoutFinvizsTokenTheNewsIsTavilys() {
+        listedStockAnalysisService.analyze(listedStockIdOf("VELQ"));
+        entityManager.flush();
+
+        then(finvizClient).should(never()).newsOfOneStockAsCsv(anyString());
+        assertThat(storedNewsSource()).isEqualTo("Tavily");
+    }
+
+    @Test
+    void whenFinvizFailsTheNewsIsTavilysAndTheAnalysisIsStored() {
+        given(finvizClient.hasToken()).willReturn(true);
+        given(finvizClient.newsOfOneStockAsCsv(anyString()))
+                .willThrow(new FinvizUnavailableException("Finviz answered HTTP 500"));
+
+        StockAnalysisRun run = listedStockAnalysisService.analyze(listedStockIdOf("VELQ"));
+        entityManager.flush();
+
+        assertThat(run.analyzedOutcomes()).hasSize(1);
+        assertThat(storedNewsSource()).isEqualTo("Tavily");
     }
 
     /** A listed stock's analysis: neither a holding's nor a scanned stock's, and with no company figures. */
@@ -170,6 +232,21 @@ class ListedStockAnalysisServiceTest {
 
     private long listedStockIdOf(String symbol) {
         return jdbc.queryForObject("select id from listed_stock where symbol = ?", Long.class, symbol);
+    }
+
+    private String storedNewsSource() {
+        return jdbc.queryForObject("select search_results -> 'news' ->> 'answeredBy' from stock_analysis", String.class);
+    }
+
+    private SearchResults tavilySearchOf(int credits) {
+        return new SearchResults(List.of(), credits, "Tavily");
+    }
+
+    /** Finviz's news export of one stock with one headline, in the shape of the real one (1.12.2026), made-up values. */
+    private String finvizNewsOf(String symbol, String title, String publisher, LocalDateTime publishedAt) {
+        return "\"Title\",\"Source\",\"Date\",\"Url\",\"Category\",\"Ticker\"\n"
+                + "\"" + title + "\",\"" + publisher + "\",\"" + publishedAt.format(FINVIZ_DATE_AND_TIME)
+                + "\",\"https://elite.finviz.com/news/100002/made-up\",\"Stock\",\"" + symbol + "\"\n";
     }
 
     /** A made-up stock at a price of 100 in the screen. */

@@ -17,13 +17,13 @@ import portfolioboss.ai.MoveReason;
 import portfolioboss.ai.NewsEvent;
 import portfolioboss.ai.NewsEventType;
 import portfolioboss.ai.RatingCounts;
-import portfolioboss.ai.SearchResult;
-import portfolioboss.ai.SearchResults;
 import portfolioboss.ai.Sentiment;
 import portfolioboss.ai.SourceConsensus;
 import portfolioboss.ai.StockAnalysisResult;
 import portfolioboss.ai.StockSearches;
 import portfolioboss.db.recommendationlists.ListedStockEntity;
+import portfolioboss.sources.SearchResult;
+import portfolioboss.sources.SearchResults;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -129,9 +129,13 @@ class StockAnalysisRepositoryTest {
         assertThat(readBack.searchResults()).isNull();
     }
 
-    /** NVDA's analysis of 2026-10-10 11:14 kept its search results before the addresses left out were: none, then. */
+    /**
+     * NVDA's analysis of 2026-10-10 11:14 kept its search results before the addresses left out were: none, then. And
+     * before 2.12.2026 (RECOMMENDATIONS_FINVIZ_TODO.md, session 4) no search said who answered, and no result who
+     * published it: Tavily was the only source, and it doesn't say.
+     */
     @Test
-    void searchResultsStoredBeforeTheAddressesLeftOutWereKeptReadWithNone() {
+    void searchResultsStoredBeforeTheAddressesAndTheSourceWereKeptReadWithNoneAndAsTavilys() {
         long nvidiaHoldingId = insertHolding(4815747, "NVDA");
         jdbc.update("""
                 insert into stock_analysis (holding_id, analyzed_at, model, result, search_results, input_tokens,
@@ -142,13 +146,18 @@ class StockAnalysisRepositoryTest {
                  "sentimentReason": null}
                 """, """
                 {"analystForecasts": {"results": [], "credits": 2}, "marketBeatActions": {"results": [], "credits": 1},
-                 "latestActions": {"results": [], "credits": 1}, "news": {"results": [], "credits": 1}}
+                 "latestActions": {"results": [], "credits": 1},
+                 "news": {"results": [{"title": "NVDA shares rise", "url": "https://example.com/nvda",
+                                       "published_date": null, "content": "Shares of NVDA rose 3%."}],
+                          "credits": 1}}
                 """);
 
         StockSearches readBack = stockAnalysisRepository.findLatestOfEveryHolding().getFirst().searchResults();
 
         assertThat(readBack.marketBeatActions().droppedUrls()).isEmpty();
         assertThat(readBack.credits()).isEqualTo(5);
+        assertThat(readBack.news().answeredBy()).isEqualTo("Tavily");
+        assertThat(readBack.news().results().getFirst().publisher()).isNull();
     }
 
     /**
@@ -253,17 +262,22 @@ class StockAnalysisRepositoryTest {
                                 "Apple unveils a new product", "https://example.com/news")));
     }
 
-    /** One result in each of the four searches, Tavily's date written its own way, and one with no date at all. */
+    /**
+     * One result in each of Tavily's three searches, Tavily's date written its own way, and the news as Finviz gives it
+     * (RECOMMENDATIONS_FINVIZ_TODO.md, session 4): a headline with its publisher and no text, at no credit.
+     */
     private StockSearches appleSearches() {
         return new StockSearches(
                 new SearchResults(List.of(new SearchResult("Apple (AAPL) Stock Forecast", "https://financhill.com/aapl",
-                        "2026-10-05", "48 analysts: 30 Buy, 16 Hold, 2 Sell.")), 2),
+                        "2026-10-05", "48 analysts: 30 Buy, 16 Hold, 2 Sell.", null)), 2, "Tavily"),
                 new SearchResults(List.of(new SearchResult("Apple Inc. $AAPL Shares Sold by Some Fund",
                         "https://www.marketbeat.com/instant-alerts/aapl", "Fri, 09 Oct 2026 07:28:41 GMT",
-                        "Morgan Stanley lowered their price target on Apple from $360.00 to $355.00.")), 1),
-                new SearchResults(List.of(), 1),
-                new SearchResults(List.of(new SearchResult("AAPL shares rise", "https://example.com/news", null,
-                        "Shares of Apple rose 2%.")), 1));
+                        "Morgan Stanley lowered their price target on Apple from $360.00 to $355.00.", null)), 1,
+                        "Tavily"),
+                new SearchResults(List.of(), 1, "Tavily"),
+                new SearchResults(List.of(new SearchResult("Apple Unveils a New Chip",
+                        "https://elite.finviz.com/news/100001/apple-unveils", "2026-10-08T16:05 New York time", null,
+                        "Business Wire")), 0, "Finviz"));
     }
 
     private StockAnalysisEntity analysisOf(long holdingId, Instant analyzedAt, StockAnalysisResult result) {

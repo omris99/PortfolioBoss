@@ -237,7 +237,7 @@ export type AnalystRating = 'STRONG_BUY' | 'BUY' | 'HOLD' | 'SELL' | 'STRONG_SEL
  */
 export type AnalystTrend = 'IMPROVING' | 'STABLE' | 'DETERIORATING';
 export type AnalystActionType = 'UPGRADE' | 'DOWNGRADE' | 'INITIATE' | 'REITERATE' | 'TARGET_RAISED' | 'TARGET_LOWERED';
-/** How the week's news reads for someone holding the stock. */
+/** How the month's news reads for someone holding the stock, the newest weighing most (a week's until 2026-12-02). */
 export type Sentiment = 'POSITIVE' | 'NEUTRAL' | 'NEGATIVE';
 
 /** How many analysts give each rating, as one source shows them. */
@@ -327,7 +327,7 @@ export interface StockAnalysis {
   analystTrend: AnalystTrend | null;
   /** Up to 10 from the last 90 days, the newest first. */
   recentActions: AnalystAction[];
-  /** Up to 3, the most important of the last 14 days. */
+  /** Up to 3, the most important of the last month (of 14 days until 2026-12-02). */
   headlines: Headline[];
   sentiment: Sentiment | null;
   /** One short sentence in English. */
@@ -338,8 +338,10 @@ export interface StockAnalysis {
   loweredTargetCount: number;
   /** Why the price has been moving, from the news; `null` when the news doesn't say, and before 2026-10-27. */
   moveReason: MoveReason | null;
-  /** The week's events in the news, each once; none before 2026-10-27. */
+  /** The month's events in the news, each once; none before 2026-10-27. */
   newsEvents: NewsEvent[];
+  /** The source of the news Claude read, "Finviz" or "Tavily"; `null` for an analysis stored before 2026-10-10. */
+  newsAnsweredBy: string | null;
 }
 
 /** What kind of event the news reports; whether it is good or bad is the API's, by the kind. */
@@ -356,7 +358,7 @@ export type NewsEventType =
   | 'LAWSUIT_OR_REGULATION'
   | 'NOT_IN_THE_LIST';
 
-/** One event the week's news reports about the stock, with the result it comes from. */
+/** One event the month's news reports about the stock, with the result it comes from. */
 export interface NewsEvent {
   type: NewsEventType;
   /** Only for a partnership or a major contract; null for every other kind. */
@@ -368,7 +370,7 @@ export interface NewsEvent {
   url: string;
 }
 
-/** Why a stock's price has been moving, as the week's news explains it, with the result it rests on. */
+/** Why a stock's price has been moving, as the month's news explains it, with the result it rests on. */
 export interface MoveReason {
   /** One short sentence in English. */
   reason: string;

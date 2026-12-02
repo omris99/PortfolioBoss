@@ -1,5 +1,6 @@
 package portfolioboss.sync;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -145,6 +146,12 @@ class SyncServiceTest {
 
     @Autowired
     private ContractsWhenTheSyncIsAnnounced contractsWhenTheSyncIsAnnounced;
+
+    /** Finviz's stand-in writes a symbol as Finviz does: the rule is the client's, not a call to Finviz. */
+    @BeforeEach
+    void writeTheSymbolsAsFinvizDoes() {
+        given(finvizClient.finvizSymbolOf(anyString())).willCallRealMethod();
+    }
 
     /**
      * Listens for the sync's announcement, as the alerts do, and notes which of the lists' stocks have their IB contract

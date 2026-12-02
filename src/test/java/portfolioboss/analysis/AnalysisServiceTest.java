@@ -12,8 +12,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import portfolioboss.ai.AiKeys;
 import portfolioboss.ai.ClaudeReply;
-import portfolioboss.ai.SearchResult;
-import portfolioboss.ai.SearchResults;
 import portfolioboss.ai.Sentiment;
 import portfolioboss.ai.StockAnalysisOutcome;
 import portfolioboss.ai.StockAnalysisPipeline;
@@ -23,15 +21,23 @@ import portfolioboss.ai.StockAnalyzer;
 import portfolioboss.ai.StockSearches;
 import portfolioboss.ai.StockToAnalyze;
 import portfolioboss.ai.TavilyClient;
+import portfolioboss.ai.TavilyNews;
 import portfolioboss.db.analysis.StockAnalysisEntity;
 import portfolioboss.db.analysis.StockAnalysisRepository;
 import portfolioboss.exceptions.AnalysisOffException;
+import portfolioboss.exceptions.FinvizUnavailableException;
 import portfolioboss.exceptions.HoldingIsClosedException;
 import portfolioboss.exceptions.HoldingNotFoundException;
+import portfolioboss.sources.SearchResult;
+import portfolioboss.sources.SearchResults;
+import portfolioboss.sources.finviz.FinvizClient;
+import portfolioboss.sources.finviz.FinvizNews;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -47,17 +53,20 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
- * A run of the analysis against the real PostgreSQL test database, with Tavily and Claude replaced by fixed answers
- * ({@code @MockitoBean}): no test searches or calls Claude (AI_ANALYSIS_TODO.md, "fixed principles"). Same setup as
- * {@code PortfolioSyncServiceTest}; every test is rolled back.
+ * A run of the analysis against the real PostgreSQL test database, with Tavily, Finviz and Claude replaced by fixed
+ * answers ({@code @MockitoBean}): no test searches, asks Finviz or calls Claude (AI_ANALYSIS_TODO.md, "fixed
+ * principles"). The two news sources are the real ones, in their order (RECOMMENDATIONS_FINVIZ_TODO.md, session 4):
+ * Finviz without its token unless a test gives it one. Same setup as {@code PortfolioSyncServiceTest}; every test is
+ * rolled back.
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
-@Import({AnalysisService.class, StockAnalysisPipeline.class})
+@Import({AnalysisService.class, StockAnalysisPipeline.class, FinvizNews.class, TavilyNews.class})
 class AnalysisServiceTest {
 
     private static final Instant SYNCED_AT = Instant.parse("2026-10-08T07:00:00Z");
+    private static final DateTimeFormatter FINVIZ_DATE_AND_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final StockAnalysisResult FOUND_NOTHING =
             new StockAnalysisResult(List.of(), List.of(), List.of(), null, null, null, List.of());
     private static final ClaudeReply REPLY = new ClaudeReply(new StockAnalysisResult(List.of(), List.of(), List.of(),
@@ -85,22 +94,30 @@ class AnalysisServiceTest {
     @MockitoBean
     private StockAnalyzer stockAnalyzer;
 
+    /** Without a token unless a test gives it one: then it is asked for the news first. */
+    @MockitoBean
+    private FinvizClient finvizClient;
+
     private long appleHoldingId;
     private long aevaHoldingId;
     private long intelHoldingId;
 
-    /** Two open holdings and a closed one; both keys set; every search and every call to Claude succeeds. */
+    /**
+     * Two open holdings and a closed one; both keys set, Finviz's not; every search and every call to Claude succeeds.
+     */
     @BeforeEach
     void storeHoldingsAndAnswerEverySearch() {
-        appleHoldingId = insertHolding(265598, "AAPL", 200.0, "OPEN");
-        aevaHoldingId = insertHolding(495512557, "AEVA", 5.0, "OPEN");
-        intelHoldingId = insertHolding(270639, "INTC", 30.0, "CLOSED");
+        appleHoldingId = insertHolding(265598, "AAPL", "USD", 200.0, "OPEN");
+        aevaHoldingId = insertHolding(495512557, "AEVA", "USD", 5.0, "OPEN");
+        intelHoldingId = insertHolding(270639, "INTC", "USD", 30.0, "CLOSED");
         given(aiKeys.findMissingKeyName()).willReturn(null);
-        given(tavilyClient.searchAnalystForecasts(anyString())).willReturn(new SearchResults(List.of(), 2));
-        given(tavilyClient.searchMarketBeatAnalystActions(anyString())).willReturn(new SearchResults(List.of(), 1));
-        given(tavilyClient.searchLatestAnalystActions(anyString())).willReturn(new SearchResults(List.of(), 1));
-        given(tavilyClient.searchNews(anyString())).willReturn(new SearchResults(List.of(), 1));
+        given(aiKeys.tavilyApiKey()).willReturn("tvly-made-up-key");
+        given(tavilyClient.searchAnalystForecasts(anyString())).willReturn(tavilySearchOf(2));
+        given(tavilyClient.searchMarketBeatAnalystActions(anyString())).willReturn(tavilySearchOf(1));
+        given(tavilyClient.searchLatestAnalystActions(anyString())).willReturn(tavilySearchOf(1));
+        given(tavilyClient.searchNews(anyString())).willReturn(tavilySearchOf(1));
         given(stockAnalyzer.analyze(any(), any(), any())).willReturn(REPLY);
+        given(finvizClient.finvizSymbolOf(anyString())).willCallRealMethod();
     }
 
     @Test
@@ -150,18 +167,18 @@ class AnalysisServiceTest {
     void storesTheSearchResultsClaudeReadAndOnlyThoseAboutTheStock() {
         SearchResult aboutApple = new SearchResult("Apple Inc. $AAPL Shares Sold",
                 "https://www.marketbeat.com/instant-alerts/aapl", "Fri, 09 Oct 2026 07:28:41 GMT",
-                "Morgan Stanley lowered their price target on Apple from $360.00 to $355.00.");
+                "Morgan Stanley lowered their price target on Apple from $360.00 to $355.00.", null);
         SearchResult aboutFedex = new SearchResult("FedEx (FDX) price target cut",
-                "https://www.marketbeat.com/instant-alerts/fdx", null, "Analysts cut FedEx's target.");
+                "https://www.marketbeat.com/instant-alerts/fdx", null, "Analysts cut FedEx's target.", null);
         given(tavilyClient.searchMarketBeatAnalystActions("AAPL"))
-                .willReturn(new SearchResults(List.of(aboutApple, aboutFedex), 1));
+                .willReturn(new SearchResults(List.of(aboutApple, aboutFedex), 1, "Tavily"));
 
         analysisService.analyze(List.of(appleHoldingId));
         entityManager.flush();
 
-        StockSearches whatClaudeRead = new StockSearches(new SearchResults(List.of(), 2),
-                new SearchResults(List.of(aboutApple), 1, List.of(aboutFedex.url())), new SearchResults(List.of(), 1),
-                new SearchResults(List.of(), 1));
+        StockSearches whatClaudeRead = new StockSearches(tavilySearchOf(2),
+                new SearchResults(List.of(aboutApple), 1, List.of(aboutFedex.url()), "Tavily"), tavilySearchOf(1),
+                tavilySearchOf(1));
         then(stockAnalyzer).should().analyze(any(), any(), eq(whatClaudeRead));
         assertThat(stockAnalysisRepository.findLatestOfEveryHolding().getFirst().searchResults())
                 .isEqualTo(whatClaudeRead);
@@ -225,7 +242,127 @@ class AnalysisServiceTest {
         verifyNoInteractions(tavilyClient, stockAnalyzer);
     }
 
+    // ── the news, Finviz first (RECOMMENDATIONS_FINVIZ_TODO.md, session 4) ──────────────────────────
+
+    /**
+     * With Finviz's token the news is Finviz's: a headline of yesterday, with its publisher and no text, kept although it
+     * doesn't write the symbol (Finviz's feed is tagged by the stock); Tavily's news search isn't asked, and its credit
+     * isn't spent.
+     */
+    @Test
+    void withFinvizsTokenTheNewsIsFinvizsAndTavilysNewsSearchIsNotAsked() {
+        given(finvizClient.hasToken()).willReturn(true);
+        given(finvizClient.newsOfOneStockAsCsv("AAPL")).willReturn(
+                finvizNewsOf("AAPL", "Apple Unveils a New Chip", "Business Wire", LocalDateTime.now().minusDays(1)));
+
+        StockAnalysisRun run = analysisService.analyze(List.of(appleHoldingId));
+        entityManager.flush();
+
+        then(tavilyClient).should(never()).searchNews(anyString());
+        SearchResults newsClaudeRead = stockAnalysisRepository.findLatestOfEveryHolding().getFirst().searchResults().news();
+        assertThat(newsClaudeRead.answeredBy()).isEqualTo("Finviz");
+        assertThat(newsClaudeRead.results())
+                .extracting(SearchResult::title, SearchResult::publisher, SearchResult::content)
+                .containsExactly(tuple("Apple Unveils a New Chip", "Business Wire", null));
+        assertThat(run.tavilyCredits()).isEqualTo(4);
+    }
+
+    /** Nothing may require Finviz (the user's rule): without its token every stock's news is Tavily's, as before. */
+    @Test
+    void withoutFinvizsTokenEveryStocksNewsIsTavilysAsBefore() {
+        analysisService.analyze(null);
+        entityManager.flush();
+
+        then(finvizClient).should(never()).newsOfOneStockAsCsv(anyString());
+        then(tavilyClient).should().searchNews("AAPL");
+        then(tavilyClient).should().searchNews("AEVA");
+        assertThat(newsSourceOfEveryStoredAnalysis()).containsExactly("Tavily", "Tavily");
+    }
+
+    /** A subscription closed with its token still set: Finviz refuses, every stock goes to Tavily, the run goes on. */
+    @Test
+    void whenFinvizFailsEveryStocksNewsIsTavilysAndTheAnalysesAreStored() {
+        given(finvizClient.hasToken()).willReturn(true);
+        given(finvizClient.newsOfOneStockAsCsv(anyString()))
+                .willThrow(new FinvizUnavailableException("Finviz refused the token (HTTP 401)"));
+
+        StockAnalysisRun run = analysisService.analyze(null);
+
+        assertThat(run.analyzedOutcomes()).hasSize(2);
+        assertThat(storedAnalysisSymbols()).containsExactly("AAPL", "AEVA");
+        assertThat(newsSourceOfEveryStoredAnalysis()).containsExactly("Tavily", "Tavily");
+    }
+
+    /** A whole stock moves to the next source: AEVA's only Finviz headline is forty days old, so its news is Tavily's. */
+    @Test
+    void aStockWithoutAFinvizHeadlineOfTheMonthGetsTavilysNews() {
+        given(finvizClient.hasToken()).willReturn(true);
+        given(finvizClient.newsOfOneStockAsCsv("AAPL")).willReturn(
+                finvizNewsOf("AAPL", "Apple Unveils a New Chip", "Business Wire", LocalDateTime.now().minusDays(1)));
+        given(finvizClient.newsOfOneStockAsCsv("AEVA")).willReturn(
+                finvizNewsOf("AEVA", "Aeva Reports Its Quarter", "GlobeNewswire", LocalDateTime.now().minusDays(40)));
+
+        analysisService.analyze(null);
+        entityManager.flush();
+
+        then(tavilyClient).should(never()).searchNews("AAPL");
+        then(tavilyClient).should().searchNews("AEVA");
+        assertThat(newsSourceOfEveryStoredAnalysis()).containsExactly("Finviz", "Tavily");
+    }
+
+    /**
+     * MY_HOLDINGS_TODO.md, decision 10: on a foreign exchange IB's symbol may be another company's in the US, so a stock
+     * in Hong Kong dollars is asked only of a source that knows stocks outside the US.
+     */
+    @Test
+    void aStockNotInDollarsIsNeverAskedOfFinviz() {
+        long hongKongHoldingId = insertHolding(990001, "9999", "HKD", 50.0, "OPEN");
+        given(finvizClient.hasToken()).willReturn(true);
+
+        analysisService.analyze(List.of(hongKongHoldingId));
+
+        then(finvizClient).should(never()).newsOfOneStockAsCsv(anyString());
+        then(tavilyClient).should().searchNews("9999");
+    }
+
+    /**
+     * Tavily's news search of AEVA fails, and no other source knows it: AEVA fails before its other searches — its
+     * previous analysis stays, where one without the news would show the news as unknown —, and Apple is analyzed.
+     */
+    @Test
+    void aStockNoSourceGaveTheNewsOfFailsBeforeItsOtherSearches() {
+        given(tavilyClient.searchNews("AEVA")).willThrow(new IllegalStateException("Read timed out"));
+
+        StockAnalysisRun run = analysisService.analyze(null);
+
+        assertThat(run.failedOutcomes())
+                .extracting(StockAnalysisOutcome::symbol, StockAnalysisOutcome::failureMessage)
+                .containsExactly(tuple("AEVA", "no source could give the month's news"));
+        then(tavilyClient).should(never()).searchAnalystForecasts("AEVA");
+        assertThat(storedAnalysisSymbols()).containsExactly("AAPL");
+    }
+
     // ── helpers ─────────────────────────────────────────────────────────────────────────────────
+
+    private SearchResults tavilySearchOf(int credits) {
+        return new SearchResults(List.of(), credits, "Tavily");
+    }
+
+    /** Finviz's news export of one stock with one headline, in the shape of the real one (1.12.2026), made-up values. */
+    private String finvizNewsOf(String symbol, String title, String publisher, LocalDateTime publishedAt) {
+        return "\"Title\",\"Source\",\"Date\",\"Url\",\"Category\",\"Ticker\"\n"
+                + "\"" + title + "\",\"" + publisher + "\",\"" + publishedAt.format(FINVIZ_DATE_AND_TIME)
+                + "\",\"https://elite.finviz.com/news/100001/made-up\",\"Stock\",\"" + symbol + "\"\n";
+    }
+
+    /** Who answered the news of each stored analysis, by the holding's symbol. */
+    private List<String> newsSourceOfEveryStoredAnalysis() {
+        entityManager.flush();
+        return jdbc.queryForList("""
+                select stock_analysis.search_results -> 'news' ->> 'answeredBy'
+                from stock_analysis join holding on holding.id = stock_analysis.holding_id
+                order by holding.symbol""", String.class);
+    }
 
     private List<String> storedAnalysisSymbols() {
         entityManager.flush();
@@ -234,12 +371,12 @@ class AnalysisServiceTest {
                 order by holding.symbol""", String.class);
     }
 
-    private long insertHolding(int conId, String symbol, double marketPrice, String status) {
+    private long insertHolding(int conId, String symbol, String currency, double marketPrice, String status) {
         Timestamp syncedAt = Timestamp.from(SYNCED_AT);
         return jdbc.queryForObject("""
                 insert into holding (account, con_id, symbol, sec_type, currency, position, market_price, status,
                                      first_seen_at, last_synced_at)
-                values ('U1234567', ?, ?, 'STK', 'USD', 10, ?, ?, ?, ?) returning id
-                """, Long.class, conId, symbol, marketPrice, status, syncedAt, syncedAt);
+                values ('U1234567', ?, ?, 'STK', ?, 10, ?, ?, ?, ?) returning id
+                """, Long.class, conId, symbol, currency, marketPrice, status, syncedAt, syncedAt);
     }
 }

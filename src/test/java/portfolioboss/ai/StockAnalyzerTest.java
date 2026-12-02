@@ -6,6 +6,8 @@ import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.OutputConfig;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
+import portfolioboss.sources.SearchResult;
+import portfolioboss.sources.SearchResults;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -30,33 +32,35 @@ class StockAnalyzerTest {
      * The message is exactly this — the symbol, the currency, IB's price, today's date and the results about the stock —
      * so no quantity, cost, investor or account number can be in it (decision 8). The results about FedEx, about
      * Fair Isaac (a MarketBeat article the experiment of 2026-10-10 got for another symbol) and a roundup that doesn't
-     * name the stock are left out by {@link StockSearches#mentioning}, as {@code AnalysisService} does (decision 17).
+     * name the stock are left out by {@link SearchResults#mentioning}, as {@code StockAnalysisPipeline} and
+     * {@code TavilyNews} do (decision 17).
      */
     @Test
     void theMessageHoldsTheStockTodayAndOnlyTheResultsAboutIt() {
-        SearchResults analystResults = new SearchResults(List.of(
+        SearchResults analystResults = tavilySearchOf(2,
                 new SearchResult("Apple (AAPL) Stock Forecast", "https://financhill.com/aapl", "2026-10-05",
-                        "48 analysts: 30 Buy, 16 Hold, 2 Sell. Average price target $328.22."),
+                        "48 analysts: 30 Buy, 16 Hold, 2 Sell. Average price target $328.22.", null),
                 new SearchResult("FedEx stock forecast", "https://example.com/fdx", "2026-10-04",
-                        "FDX analysts expect growth.")), 2);
-        SearchResults marketBeatResults = new SearchResults(List.of(
+                        "FDX analysts expect growth.", null));
+        SearchResults marketBeatResults = tavilySearchOf(1,
                 new SearchResult("Apple Inc. $AAPL Shares Sold by Some Fund",
                         "https://www.marketbeat.com/instant-alerts/filing-apple-inc-aapl-shares-sold", "2026-10-09",
-                        "Morgan Stanley lowered their price target on Apple from $360.00 to $355.00."),
+                        "Morgan Stanley lowered their price target on Apple from $360.00 to $355.00.", null),
                 new SearchResult("Fair Isaac (NYSE:FICO) Price Target Cut",
                         "https://www.marketbeat.com/instant-alerts/analyst-fair-isaac-nyse-fico-price-target-cut", null,
-                        "BMO Capital Markets cut its target to $1,150.00.")), 1);
-        SearchResults latestActionsResults = new SearchResults(List.of(
+                        "BMO Capital Markets cut its target to $1,150.00.", null));
+        SearchResults latestActionsResults = tavilySearchOf(1,
                 new SearchResult("U.S. Analyst Updates: October 6th", "https://example.com/updates", "2026-10-06",
-                        "Apple (AAPL) — Evercore ISI raised its price target to $380.00 from $365.00."),
+                        "Apple (AAPL) — Evercore ISI raised its price target to $380.00 from $365.00.", null),
                 new SearchResult("Friday's analyst upgrades and downgrades", "https://example.com/roundup",
-                        "2026-10-09", "Raymond James raised its target on a Canadian bank.")), 1);
-        SearchResults newsResults = new SearchResults(List.of(
+                        "2026-10-09", "Raymond James raised its target on a Canadian bank.", null));
+        SearchResults newsResults = tavilySearchOf(1,
                 new SearchResult("AAPL shares rise after the event", "https://example.com/news", null,
-                        "Shares of Apple rose 2%.")), 1);
+                        "Shares of Apple rose 2%.", null));
 
-        StockSearches searchesAboutApple =
-                new StockSearches(analystResults, marketBeatResults, latestActionsResults, newsResults).mentioning("AAPL");
+        StockSearches searchesAboutApple = new StockSearches(analystResults.mentioning("AAPL"),
+                marketBeatResults.mentioning("AAPL"), latestActionsResults.mentioning("AAPL"),
+                newsResults.mentioning("AAPL"));
 
         String userMessage = userMessageOf(stockAnalyzer.buildRequest(APPLE, TODAY, searchesAboutApple).rawParams());
 
@@ -104,6 +108,41 @@ class StockAnalyzerTest {
     }
 
     /**
+     * RECOMMENDATIONS_FINVIZ_TODO.md, session 4: a Finviz headline has no text and its address may be Finviz's own page,
+     * so Claude is told who published it and that only the headline is given.
+     */
+    @Test
+    void aHeadlineWithoutItsTextIsGivenWithItsPublisherAndSaysSo() {
+        SearchResults finvizNews = new SearchResults(List.of(new SearchResult(
+                "Apple Unveils a New Chip for Its Data Centers", "https://elite.finviz.com/news/100001/apple-unveils",
+                "2026-10-08T16:05 New York time", null, "Business Wire")), 0, "Finviz");
+        StockSearches searches = new StockSearches(tavilySearchOf(2), tavilySearchOf(1), tavilySearchOf(1), finvizNews);
+
+        String userMessage = userMessageOf(stockAnalyzer.buildRequest(APPLE, TODAY, searches).rawParams());
+
+        assertThat(userMessage).endsWith("""
+                <news_search_results>
+                <result>
+                title: Apple Unveils a New Chip for Its Data Centers
+                publisher: Business Wire
+                url: https://elite.finviz.com/news/100001/apple-unveils
+                published: 2026-10-08T16:05 New York time
+                only the headline: the article's text is not given
+                </result>
+                </news_search_results>""");
+    }
+
+    @Test
+    void theInstructionsReadAHeadlineWithoutItsTextForWhatItSays() {
+        String instructions = emptyRequestForApple().system().orElseThrow().asString();
+
+        assertThat(instructions)
+                .contains("news_search_results may hold headlines without their text — a result marked \"only the "
+                        + "headline\" —, each with its publisher.")
+                .contains("Read what the headline itself says, and don't guess what the article adds.");
+    }
+
+    /**
      * With a key the SDK's client is built at startup, and building it checks that the Jackson version Spring Boot
      * chose is one the SDK works with — if not, the app would not start. A made-up key: nothing is sent.
      */
@@ -143,7 +182,8 @@ class StockAnalyzerTest {
 
     /**
      * Decision 21: the news searches for actions bring roundups of many companies and MarketBeat's "on Tuesday, August
-     * 4th"; the headlines and the sentiment stay the week's news about the stock.
+     * 4th"; the headlines and the sentiment stay the news about the stock — the month's since 2.12.2026
+     * (RECOMMENDATIONS_FINVIZ_TODO.md, session 4).
      */
     @Test
     void theInstructionsHandleRoundupsDatesWithoutAYearAndKeepTheHeadlinesToTheNews() {
@@ -153,9 +193,21 @@ class StockAnalyzerTest {
                 .contains("A result that lists actions on several companies gives only those on this stock.")
                 .contains("A date written without a year (\"Tuesday, August 4th\") is the latest such date that is not "
                         + "after today.")
-                .contains("headlines: up to 3 of the most important news headlines about this stock from the last 14 "
-                        + "days, from news_search_results")
-                .contains("sentiment: how the news in news_search_results reads");
+                .contains("headlines: up to 3 of the most important news headlines about this stock from the last "
+                        + "month, from news_search_results")
+                .contains("sentiment: how the news in news_search_results reads")
+                .doesNotContain("14 days");
+    }
+
+    /** A month of news holds old and new: the newest decides how it reads and why the price moves. */
+    @Test
+    void theNewestNewsWeighsMostInTheSentimentAndTheMoveReason() {
+        String instructions = emptyRequestForApple().system().orElseThrow().asString();
+
+        assertThat(instructions)
+                .contains("reads for someone who holds the stock, the newest weighing most: POSITIVE, NEUTRAL or "
+                        + "NEGATIVE; null when there is no news from the last month.")
+                .contains("as the news in news_search_results explains it, the newest weighing most");
     }
 
     /**
@@ -253,9 +305,13 @@ class StockAnalyzerTest {
     // ── helpers ─────────────────────────────────────────────────────────────────────────────────
 
     private MessageCreateParams emptyRequestForApple() {
-        return stockAnalyzer.buildRequest(APPLE, TODAY, new StockSearches(new SearchResults(List.of(), 2),
-                        new SearchResults(List.of(), 1), new SearchResults(List.of(), 1), new SearchResults(List.of(), 1)))
+        return stockAnalyzer.buildRequest(APPLE, TODAY, new StockSearches(tavilySearchOf(2), tavilySearchOf(1),
+                        tavilySearchOf(1), tavilySearchOf(1)))
                 .rawParams();
+    }
+
+    private SearchResults tavilySearchOf(int credits, SearchResult... results) {
+        return new SearchResults(List.of(results), credits, "Tavily");
     }
 
     private String userMessageOf(MessageCreateParams request) {

@@ -9,7 +9,7 @@ import java.time.format.DateTimeFormatter;
  */
 public final class AppMetadata {
 
-    public static final String VERSION = "0.44.0";
+    public static final String VERSION = "0.45.0";
     public static final String APP_NAME = "PortfolioBoss";
 
     private static final String STARTUP_TIME = LocalDateTime.now().format(DateTimeFormatter.ofPattern("ddMMyyyyHHmm"));
@@ -30,6 +30,18 @@ public final class AppMetadata {
 
 /*
  * Changelog:
+ * VERSION 0.45.0: [The analysis's news from Finviz first, a month of it]
+ * NewsSource added: a socket for the analysis's news, asked once for every stock before the analysis — Finviz's headlines first, Tavily's news search for the stocks Finviz has none of.
+ * FinvizNews added: a stock's feed from Finviz's news export, one request a stock (its 100 rows are a request's), headlines only with their publisher, and no Tavily credit spent.
+ * TavilyNews added: Tavily's news search as the second source; a stock not in dollars is asked only of it, and without Finviz's token or when Finviz fails every stock's news is Tavily's.
+ * News: a month instead of a week, from both sources and in Claude's instructions — headlines and sentiment from the last month, the newest weighing most; small companies had none in a week.
+ * StockAnalyzer: a news result may be a headline without its text, sent with its publisher and marked "only the headline", and Claude reads it for what it says.
+ * StockAnalysisPipeline: a stock no news source answered for fails before its other searches and keeps its previous analysis, as a failed news search did before.
+ * SearchResult and SearchResults moved from ai to sources, with who answered (results stored before read as Tavily's) and a result's publisher.
+ * StockAnalysisResponse: newsAnsweredBy appended, "Finviz" or "Tavily"; the drawers' Analysts & news tab writes "from Finviz" beside the News heading.
+ * FinvizCsvLines added: the CSV in lines and fields, shared by the screen's reader and the news reader.
+ * Console: "[sources] news of 8 stocks: Finviz 7, Tavily 1" before each analysis run.
+ *
  * VERSION 0.44.0: [Old Recommendations page removed, the lists' contracts found reliably]
  * Sync: no longer scans for hot stocks; the scan's contract details queued ahead of the holdings' and the lists' and, on a slow IB morning, left both without answers.
  * Old Recommendations page's Java removed: GET /api/recommendations, POST /api/recommendations/analysis and POST /api/scans, with their services, rules and tests.

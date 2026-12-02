@@ -47,7 +47,7 @@ public class FinvizCompanyFigures implements CompanyFiguresSource {
     @Override
     public Map<String, Stock> answersFor(List<String> symbols, LocalDate today) {
         Map<String, String> ibSymbolByFinvizSymbol = new LinkedHashMap<>();
-        symbols.forEach(ibSymbol -> ibSymbolByFinvizSymbol.put(finvizSymbolOf(ibSymbol), ibSymbol));
+        symbols.forEach(ibSymbol -> ibSymbolByFinvizSymbol.put(finvizClient.finvizSymbolOf(ibSymbol), ibSymbol));
         List<String> finvizSymbols = List.copyOf(ibSymbolByFinvizSymbol.keySet());
 
         Map<String, Stock> answersBySymbol = new LinkedHashMap<>();
@@ -73,9 +73,5 @@ public class FinvizCompanyFigures implements CompanyFiguresSource {
         CompanyFacts companyFacts = new CompanyFacts(finvizStock.salesGrowthQuarterOverQuarterPercent(),
                 finvizStock.netProfitMarginPercent(), finvizStock.debtToEquity(), finvizStock.pe());
         return new Stock(ibSymbol, null, companyFacts, FinvizClient.SOURCE_NAME);
-    }
-
-    private String finvizSymbolOf(String ibSymbol) {
-        return ibSymbol.trim().replace(' ', '-');
     }
 }

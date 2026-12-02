@@ -3,7 +3,7 @@ import { siteOf, SourceLink, SubHeading } from '../AnalysisPanel';
 import { Hint } from '../Hint';
 
 /**
- * The week's events in the news, as Claude classified them in a listed stock's paid analysis — shown without points: the
+ * The month's events in the news, as Claude classified them in a listed stock's paid analysis — shown without points: the
  * news counts for nothing in the recommendation (the user's choice of 29.11.2026).
  */
 
@@ -50,7 +50,7 @@ export function NewsEvents({ events }: { events: NewsEvent[] }) {
     <>
       <SubHeading>Events in the news</SubHeading>
       {events.length === 0 ? (
-        <p className="text-muted">No event in the week’s news.</p>
+        <p className="text-muted">No event in the month’s news.</p>
       ) : (
         <ul>
           {events.map((event) => (

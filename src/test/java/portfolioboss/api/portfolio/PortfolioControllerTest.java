@@ -389,7 +389,8 @@ class PortfolioControllerTest {
                 .andExpect(jsonPath("$.holdings[0].analysis.newsEvents[0].summary")
                         .value("Apple unveiled a new product."))
                 .andExpect(jsonPath("$.holdings[0].analysis.newsEvents[0].title").value("Apple unveils a new product"))
-                .andExpect(jsonPath("$.holdings[0].analysis.newsEvents[0].url").value("https://example.com/news"));
+                .andExpect(jsonPath("$.holdings[0].analysis.newsEvents[0].url").value("https://example.com/news"))
+                .andExpect(jsonPath("$.holdings[0].analysis.newsAnsweredBy").value("Finviz"));
     }
 
     @Test
@@ -534,7 +535,8 @@ class PortfolioControllerTest {
                 new MoveReason("The new product lifted the shares.", "Apple unveils a new product",
                         "https://example.com/news"),
                 List.of(new NewsEvent(NewsEventType.PRODUCT_LAUNCH, null, "Apple unveiled a new product.",
-                        "Apple unveils a new product", "https://example.com/news")));
+                        "Apple unveils a new product", "https://example.com/news")),
+                "Finviz");
     }
 
     /** 10 made-up shares bought at $400, then a split of 4 for 1: IB's 40 shares, the buy translated to 40 at $100. */

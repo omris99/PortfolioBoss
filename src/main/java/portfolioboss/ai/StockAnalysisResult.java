@@ -6,7 +6,7 @@ import java.util.List;
 
 /**
  * What Claude found about one stock in its search results (AI_ANALYSIS_TODO.md, 2.2): the analysts' consensus source by
- * source and their latest moves, the week's headlines and how they read, and why the price has been moving (the
+ * source and their latest moves, the month's headlines and how they read, and why the price has been moving (the
  * Recommendations page's, RECOMMENDATIONS_TODO.md, decision 4). This record is the one definition of that
  * shape: the SDK turns it into the JSON schema Claude must answer in, the {@code stock_analysis} table stores it as
  * JSON, and the API sends it on. What is decided from it — which source's consensus to show, which way the analysts are
@@ -19,11 +19,11 @@ import java.util.List;
  *
  * @param consensusBySource one entry per source that shows a consensus, neither merged nor chosen between
  * @param recentActions     up to 10 from the last 90 days, the newest first (5 until 2026-10-10)
- * @param headlines         up to 3, the most important of the last 14 days
+ * @param headlines         up to 3, the most important of the last month (of 14 days until 2.12.2026)
  * @param sentimentReason   one short sentence in English
  * @param moveReason        why the price has been moving, from the news (RECOMMENDATIONS_TODO.md, decision 4);
  *                          {@code null} when the news doesn't say, and in analyses stored before 2026-10-27
- * @param newsEvents        the week's events in the news, each once (RECOMMENDATIONS_TODO.md, decision 13)
+ * @param newsEvents        the month's events in the news, each once (RECOMMENDATIONS_TODO.md, decision 13)
  */
 public record StockAnalysisResult(
         List<SourceConsensus> consensusBySource,

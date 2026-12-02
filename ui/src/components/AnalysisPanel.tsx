@@ -350,7 +350,7 @@ function HeadlineRow({ headline }: { headline: Headline }) {
 }
 
 /**
- * "Why it moves: A contract win with a large bank lifted the shares. examplewire.com" — from the week's news only, the
+ * "Why it moves: A contract win with a large bank lifted the shares. examplewire.com" — from the month's news only, the
  * result it rests on linked, its title in its hint (RECOMMENDATIONS_TODO.md, decision 4).
  */
 function WhyItMoves({ moveReason }: { moveReason: MoveReason | null }) {
@@ -371,13 +371,24 @@ function WhyItMoves({ moveReason }: { moveReason: MoveReason | null }) {
   );
 }
 
+/** "from Finviz" beside the heading: which source's news Claude read. Nothing for an analysis older than the source's name. */
+function NewsAnsweredBy({ answeredBy }: { answeredBy: string | null }) {
+  if (answeredBy === null) {
+    return null;
+  }
+  return <span className="ml-1.5 font-normal text-muted">from {answeredBy}</span>;
+}
+
 function NewsSection({ analysis }: { analysis: StockAnalysis }) {
   return (
     <>
-      <SubHeading>News</SubHeading>
+      <SubHeading>
+        News
+        <NewsAnsweredBy answeredBy={analysis.newsAnsweredBy} />
+      </SubHeading>
       <div className="mb-2 flex items-start gap-1.5">
         <SentimentChip sentiment={analysis.sentiment} />
-        <span>{analysis.sentimentReason ?? 'No recent news in the search results.'}</span>
+        <span>{analysis.sentimentReason ?? 'No recent news.'}</span>
       </div>
       <WhyItMoves moveReason={analysis.moveReason} />
       {analysis.headlines.length > 0 ? (
@@ -387,7 +398,7 @@ function NewsSection({ analysis }: { analysis: StockAnalysis }) {
           ))}
         </ul>
       ) : (
-        <p className="text-muted">No headlines in the search results.</p>
+        <p className="text-muted">No headlines.</p>
       )}
     </>
   );

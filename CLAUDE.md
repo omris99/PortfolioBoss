@@ -246,6 +246,19 @@ hot stocks in the sync, `GET /api/recommendations`, `POST /api/recommendations/a
 (his words: no dead code); its tables (`scan`, `scan_candidate`, `investment_recommendation`, the analyses of scanned
 stocks) stay as history, unmapped, and `ScanSchedule` became `TradingDaySchedule`. Not checked live yet.
 
+Then (2026-12-01/02, the plan's session 4) **the analysis's news through a socket of its own, Finviz first**: Analyze on
+DDOG and GAU had come back with the news "unknown" — Tavily's news search brought other companies' results, or none. The
+news of each stock is now asked of `sources.NewsSource`s in their order — `sources.finviz.FinvizNews` (`@Order(1)`: its
+stocks' feed, tagged by the stock; **headlines only, without the article's text**, the user's call) then
+`ai.TavilyNews` (`@Order(2)`: the search of before) —, once for every stock before the analysis; a stock not in dollars
+only of a source that knows stocks outside the US (Tavily), and the analysis never names a source (the user's rule:
+**outside the lists nothing may require Finviz** — without its token, or when it fails, every stock's news is Tavily's).
+Two live calls on 2026-12-01 (his OK) showed **Finviz's 100 rows are a request's, not a stock's** (NVDA took 98 of 100
+asked with DDOG and GAU), so each stock is a request of its own. And (his call, 2026-12-02) **the news is the month's**,
+not the week's — 30 days of Finviz's headlines, Tavily's `time_range: month`, Claude's headlines and sentiment "from the
+last month", the newest weighing most. The first live run, on the week: Finviz answered for 7 of the 8 holdings, at 4
+Tavily credits a stock instead of 5; the month is not checked live yet.
+
 ## Hard invariant: read-only
 
 PortfolioBoss reads the account and **never places, modifies, or cancels an order**. `IbGateway`
@@ -270,9 +283,10 @@ from Finviz with their recommendations and their stocks' contracts — `stock_li
 `alerts.AlertController`, and the confirmations of the capital gains tax (`tax_confirmation`), through
 `tax.TaxController` — and never creates or deletes a holding (only the sync does). `AnalysisController` and
 `ListedStockAnalysisController` are the two endpoints that reach outside the
-machine: they send each stock's symbol to Tavily, and the symbol, currency, the price (IB's, or a listed stock's — IB's
-last close, the screen's before its closes are read), today's date and the search results to
-Claude — **never** a quantity, a cost, an
+machine: they send each stock's symbol to Tavily — and, since 2026-12-02, each stock in dollars' symbol, with the
+token, to Finviz for its news (`sources.finviz.FinvizNews`, while `FINVIZ_TOKEN` is set) —, and the symbol, currency,
+the price (IB's, or a listed stock's — IB's last close, the screen's before its closes are read), today's date and the
+search results to Claude — **never** a quantity, a cost, an
 investor or the account number (AI_ANALYSIS_TODO.md, decision 8), and nothing about the portfolio
 (RECOMMENDATIONS_TODO.md, decision 6) — and they run only when the user presses the button. The company figures come
 through their socket (`sources.SourcesInOrder` of `CompanyFiguresSource`s), Finviz first: `sources.finviz.FinvizClient`
@@ -411,19 +425,30 @@ example among them) and `PositionTradesTest` the split between investors, `Order
 `UtilsTest` the trimming of typed text. The analysis: **no test calls Tavily, Claude, Finviz or Finnhub** (it costs money
 or credits and needs the network). `ConsensusCalculatorTest` (AAPL and TTWO of the live check, MarketBeat first, the 1–5 scale's limits),
 `AnalystTrendCalculatorTest` (price-target moves only, on NVDA, INTC and TTWO of the first run from the UI) and
-`SignalCalculatorTest` cover the decisions; `SearchResultsTest` the symbol filter and the addresses it leaves out,
-`StockSearchesTest` the four searches together (credits, filter); `TavilyClientTest` the four searches
-against a fake Tavily (`MockRestServiceServer`); `StockAnalyzerTest` the request to Claude built without sending it — the
-whole user message (nothing about the holding but symbol, currency and price), the model and effort, and the schema
+`SignalCalculatorTest` cover the decisions; `sources.SearchResultsTest` the symbol filter and the addresses it leaves
+out (a headline without its text kept by its title, who answered kept, results stored before it Tavily's),
+`StockSearchesTest` the four together's credits (Finviz's news none); `TavilyClientTest` the four searches
+against a fake Tavily (`MockRestServiceServer`; the news search a month since 2026-12-02); `TavilyNewsTest` (only the
+results that name the stock, a stock without one answered with its credit, a failed search leaving its stock out);
+`StockAnalyzerTest` the request to Claude built without sending it — the
+whole user message (nothing about the holding but symbol, currency and price; a Finviz headline with its publisher and
+"only the headline"), the model and effort, and the schema
 derived from `StockAnalysisResult` (`null` allowed exactly where it says `@Nullable`, at most 16 such fields), plus that
 the SDK's client builds with the Jackson in use, and the instructions' rules (the move reason from the news only, the news
-events each once, magnitude only for a partnership or a contract, `NOT_IN_THE_LIST` never the closest type);
+events each once, magnitude only for a partnership or a contract, `NOT_IN_THE_LIST` never the closest type; a headline
+read for what it says; the month's news, the newest weighing most);
 `StockAnalysisRepositoryTest` (`@DataJpaTest`) the JSONB round trip of the result
-and the search results, analyses stored in earlier shapes still read (Claude's old `analystTrend`, no copy dates, no
-search results, no dropped addresses, no move reason or news events), the latest analysis per holding leaving out the
+and the search results (the news a Finviz headline with its publisher and no text), analyses stored in earlier shapes
+still read (Claude's old `analystTrend`, no copy dates, no
+search results, no dropped addresses, no source or publisher — Tavily's —, no move reason or news events), the latest
+analysis per holding leaving out the
 old page's scanned stocks' (rows written in SQL — history the entity no longer maps, still read without an error), a
-listed stock's latest by symbol, and the table refusing a row of two stocks or of none; `AnalysisServiceTest` (`@DataJpaTest`, Tavily
-and Claude `@MockitoBean`s) a run, a failed stock, the search results stored exactly as Claude read them, 404 / 400 / 503; `AnalysisControllerTest` the status codes and the JSON-only rule.
+listed stock's latest by symbol, and the table refusing a row of two stocks or of none; `AnalysisServiceTest`
+(`@DataJpaTest`, Tavily, Finviz's client and Claude `@MockitoBean`s, the two news sources the real ones) a run, a failed
+stock, the search results stored exactly as Claude read them, 404 / 400 / 503, and the news (2026-12-02): Finviz's with
+its token and Tavily's news search not asked, Tavily's without it or when Finviz fails, a stock without a Finviz headline
+of the month Tavily's, a stock in HKD never asked of Finviz, a stock no source gave the news of failing before its other
+searches; `AnalysisControllerTest` the status codes and the JSON-only rule.
 The old Recommendations page's tests (`RecommendationsReadServiceTest`, `RecommendationAnalysisServiceTest`,
 `RecommendationAnalysisControllerTest`, `RecommendationsControllerTest`, `ScanServiceTest`, `ScanControllerTest`) were
 deleted with it on 2026-12-01. `SyncServiceTest` (`@DataJpaTest`,
@@ -447,10 +472,20 @@ the screen's "Nov 20/a" in the year nearest the download, quotes and commas in a
 carriage returns, an empty screen, a needed column missing, a value that isn't a figure or a date, a line of another
 length, a web page, an empty answer), `FinvizClientTest` (a fake Finviz: the filters, order, columns and token sent, the
 symbols in `t=` with no filter or order, a refused token, a 429 tried once more after its `Retry-After` and twice failing,
-another status, no answer — the token in no message —, a token of spaces), `FinvizCompanyFiguresTest` (one request for
+another status, no answer — the token in no message —, a token of spaces; since 2026-12-02 the news export of one stock
+— `v=3`, `t=`, the token —, its 429 twice failing without the token, a symbol as Finviz writes it),
+`FinvizCompanyFiguresTest` (one request for
 every stock, IB's "BRK B" asked as "BRK-B" and answered under IB's symbol, the four figures out of Finviz's columns, a stock
 without a row left out, 150 stocks in two requests), `FinvizScreensTest` (each screen's filters and order — the user's —,
-its rows read) and `FinnhubCompanyFiguresTest` (each stock from its own call, a failed one left out); the lists (package
+its rows read), the news (2026-12-02, made-up rows in the real export's shape): `FinvizCsvLinesTest` (the header and
+each line with its number, a quoted field with commas and doubled quotes, a byte-order mark, carriage returns and a blank
+line, a line of another length, an empty answer), `FinvizNewsReaderTest` (every headline with its publisher, New York
+time and address, the columns by their names in any order and case, none for a stock without news, a missing column, a
+web page, an empty field, an unreadable date) and `FinvizNewsTest` (each stock alone by Finviz's symbol and answered by
+IB's, a headline as a result without text at no credit, the month before today — its thirtieth day included —, a stock
+without a headline of the month left out, a failure passed on) — the tests that replace `FinvizClient` run its
+`finvizSymbolOf` as written (`willCallRealMethod`) —, and `FinnhubCompanyFiguresTest` (each stock from its own call, a
+failed one left out); the lists (package
 `recommendationlists`): `RecommendationListsDownloadServiceTest` (`@DataJpaTest`, `FinvizScreens` a `@MockitoBean`: the
 three lists stored under IB's symbols, a stock sent twice stored once, nothing asked while Finviz is off, once a trading
 day, a list that fails storing none, nothing to read before the first download, every symbol to find after one, the
@@ -468,10 +503,10 @@ place and every stock's upside, a stock in two lists naming the other and a held
 correlations from the stored closes, the company risks from the screen's figures and only a report ahead as the next, a
 stock keeping its analysis from an earlier download, the stored lists without Finviz; since 3ג each list's rules in words
 and each stock's checks, and every metric a rule names one the page has) and `RecommendationListsControllerTest` (its
-JSON, no list before the first download, 405); `ListedStockAnalysisServiceTest` (`@DataJpaTest`, Tavily and Claude
-`@MockitoBean`s: the analysis stored as the listed stock's own, Claude told the screen's price before the closes and IB's
+JSON, no list before the first download, 405); `ListedStockAnalysisServiceTest` (`@DataJpaTest`, Tavily, Finviz's client
+and Claude `@MockitoBean`s: the analysis stored as the listed stock's own, Claude told the screen's price before the closes and IB's
 last close after, a failed analysis storing nothing, an unknown stock refused before anything is searched, no key nothing
-searched) and `ListedStockAnalysisControllerTest` (the run's figures, a missing stock 400, an unknown one 404, no key 503,
+searched; since 2026-12-02 the news Finviz's with its token, Tavily's without it and when Finviz fails) and `ListedStockAnalysisControllerTest` (the run's figures, a missing stock 400, an unknown one 404, no key 503,
 415, 405); `NextEarningsDateFromFinnhubTest` (a stock Finviz answered for gets Finnhub's next report and keeps its
 figures and source, one Finnhub answered for not asked again, a failed call leaving its stock without one, no report in
 the calendar, no key nothing asked); `FinvizScreensTest` since 3ג each filter's words and each filter on a metric of
@@ -600,14 +635,17 @@ environment variable of the same name wins. A missing key turns only the analysi
 `[ai] analysis off: TAVILY_API_KEY is not set (config/local.env)` instead of `[ai] analysis ready`, and `POST
 /api/analysis` answers 503 with that name. Claude never reads or prints the file — only checks a key's name and length.
 Tavily's free plan has 1,000 credits a month; a full run of 7 stocks is 35 credits and about $0.30 of Claude, so a run
-every day would pass the free plan and a few a week would not. **Finnhub's key**, `FINNHUB_API_KEY`, goes in the same
+every day would pass the free plan and a few a week would not — 4 credits a stock since 2026-12-02 when Finviz gives
+its news (the 8 holdings' run of that day: 33). **Finnhub's key**, `FINNHUB_API_KEY`, goes in the same
 file and is optional too: without it the app prints `[finnhub] Finnhub off: FINNHUB_API_KEY is not set (config/local.env)`
 and only Finnhub's part is off — a holding's figures Finviz didn't give and its next report, on every `./run.sh` (their
 stored answers stay). Its free plan allows 60 calls a minute; a stock is 2, so a portfolio of 10 holdings is 20 calls a run.
 **Finviz Elite's token**, `FINVIZ_TOKEN`, goes in the same file and is optional too: without it the app prints
-`[finviz] Finviz off: FINVIZ_TOKEN is not set (config/local.env)`, the company figures come from Finnhub alone, and no
+`[finviz] Finviz off: FINVIZ_TOKEN is not set (config/local.env)`, the company figures come from Finnhub alone, the
+analysis's news from Tavily alone, and no
 Recommendations list is downloaded (the lists stored before stay, their closes still read). Elite allows 10 requests in 5
-seconds (a 429 is tried once more after its `Retry-After`); the holdings are one request, the three lists three.
+seconds (a 429 is tried once more after its `Retry-After`); the holdings are one request, the three lists three, and an
+analysis one request a stock in dollars, one after another.
 **IB's Flex Web Service** (CAPITAL_GAINS_TAX_TODO.md, session 1) needs `FLEX_TOKEN` (made in IB's Client Portal under
 Flex Web Service, valid up to a year, can be locked to the home IP address) and `FLEX_QUERY_ID` (the number of the
 Activity Flex Query — XML, Trades as executions with `fifoPnlRealized`, Cash Transactions and Corporate Actions, its
@@ -723,8 +761,12 @@ ListedStockAnalysisController ──> recommendations.ListedStockAnalysisService
         ▲                          └──writes──> Postgres (a stock_analysis row of its listed_stock; nothing on a failure)
         └──JSON── POST /api/recommendation-lists/analysis {listedStockId} — only from the page's Analyze, then a reload
 
-AnalysisController ──> AnalysisService ──> StockAnalysisPipeline ──per stock, all at once──> TavilyClient ──> Tavily
-        ▲              (keys: ai/AiKeys)    (ai: the searches, then Claude)                    StockAnalyzer ──> Claude
+AnalysisController ──> AnalysisService ──> StockAnalysisPipeline ──first, every stock──> sources.SourcesInOrder (news)
+        ▲              (keys: ai/AiKeys)    (ai: the news, the        ──@Order(1), in USD──> finviz.FinvizNews ──HTTPS──>
+        │                                    searches, then Claude)     Finviz (one stock a request) ──@Order(2), for the
+        │                                                               rest──> ai.TavilyNews ──> TavilyClient ──> Tavily
+        │                                   ──then per stock, all at once──> TavilyClient (the analysts' three searches)
+        │                                                                    StockAnalyzer ──> Claude
         │                      └──writes──> Postgres (stock_analysis rows only, with the search results Claude read;
         │                                             a failed stock writes nothing)
         └──JSON── POST /api/analysis — only from ui/'s Analyze buttons (every open holding, or one), then a reload
@@ -1209,14 +1251,21 @@ Spring's `RestClient` (no SDK, 30 s each), all with `include_published_date` and
 `searchMarketBeatAnalystActions(symbol)` (`news`, a month, `include_domains: marketbeat.com`, `basic`, 1 credit —
 MarketBeat's articles, each listing the analysts' recent reports with both targets), `searchLatestAnalystActions(symbol)`
 (`news`, a week, any site, 1 credit — the newest moves, often in roundups of many companies) and `searchNews(symbol)`
-(`news`, a week, 1 credit). The two action searches exist because a forecast page keeps one address and the search
-engine's copy of it lags one to three weeks, while every analyst move is a new article the same day. A `SearchResults` is
-the results (`SearchResult`, read straight from Tavily's JSON), the credits and `droppedUrls`; `mentioning(symbol)` keeps
-the results that name the symbol as a whole word, in any case (decision 17), and the addresses of the others.
-`StockSearches` holds the four together, with `credits()` and its own `mentioning(symbol)`. `StockAnalyzer` is the one call to
+(`news`, a month since 2026-12-02 — a week before —, 1 credit; since then the news socket's second source, through
+`TavilyNews`, below). The two action searches exist because a forecast page keeps one address and the search
+engine's copy of it lags one to three weeks, while every analyst move is a new article the same day. A
+`sources.SearchResults` (in `ai` until 2026-12-02, moved so that the news socket can answer it) is
+the results (`sources.SearchResult`, read straight from Tavily's JSON — `publisher`, appended then, is Finviz's only),
+the credits, `droppedUrls` and `answeredBy` ("Tavily" / "Finviz"; results stored before read as Tavily's);
+`mentioning(symbol)` keeps the results that name the symbol as a whole word, in any case (decision 17), and the
+addresses of the others. `StockSearches` holds the four together, with `credits()` (its `mentioning` went on
+2026-12-02: the pipeline filters Tavily's three analyst searches, and the news comes from its source already about the
+stock). `StockAnalyzer` is the one call to
 Claude (`claude-sonnet-5-5`, effort `low`, 16,000 max tokens, 60 s, no tools): fixed instructions, and a user message of
 `StockToAnalyze(symbol, currency, marketPrice)`, today's date and the four searches' results as given, each inside tags
-that mark them as data (`analyst_`, `marketbeat_`, `latest_actions_`, `news_search_results`). The instructions take the
+that mark them as data (`analyst_`, `marketbeat_`, `latest_actions_`, `news_search_results` — a Finviz headline in it
+with its `publisher:` line and "only the headline: the article's text is not given" in place of the text,
+`describeResult`). The instructions take the
 consensus from the analyst search only (so MarketBeat's pages aren't counted twice in the spread), up to 10 actions from
 any results, each once, only this stock's from a roundup, a date without a year as the latest such date not after today,
 each action's result date as `sourcePublishedDate` (decision 20, shown in the UI as "copy of …"), and the headlines and
@@ -1226,7 +1275,9 @@ reports the move is no reason) and `newsEvents` (each event once, of a fixed kin
 **never the closest kind**, the user's rule after an FDA approval came back as a partnership —, analysts' moves left to
 `recentActions`, debt no share offering, magnitude only for a partnership or a contract and by what the result says:
 one of the world's largest companies or an amount it calls material `HIGH`; general knowledge allowed about the other
-company only, never about the stock). It asks for structured output: the SDK derives the JSON schema from the record `ai.StockAnalysisResult`
+company only, never about the stock) — since 2026-12-02 a headline without its text read for what it says, the
+headlines and the sentiment "from the last month" (14 days before), the sentiment and the move reason "the newest
+weighing most". It asks for structured output: the SDK derives the JSON schema from the record `ai.StockAnalysisResult`
 (`consensusBySource` of `SourceConsensus` with a nested `RatingCounts`, `recentActions` of `AnalystAction`, `headlines`
 of `Headline`, `sentiment`, `sentimentReason`, `moveReason` (`MoveReason`), `newsEvents` of `NewsEvent` — its compact
 constructor turns the key's absence in older analyses into an empty list), the API holds Claude to it, and the SDK reads the answer back into the
@@ -1237,8 +1288,13 @@ default for a key with no component). It also sends
 retried on Sonnet 5). A refusal or an answer cut off at the limit fails the stock; `ClaudeReply` is the result, the model
 that actually answered, the tokens and their dollars ($2 / $10 per million, constants). `ai.StockAnalysisPipeline`
 (2026-10-27, taken out of `AnalysisService` at the user's ask — the name had to say what it is: the steps of a stock's
-analysis in order) has one public method, `analyzeAll(stocks, today)`: every stock at once on virtual threads (the four
-searches one after another, `StockSearches.mentioning` once, then Claude), a failure caught as the stock's own
+analysis in order) has one public method, `analyzeAll(stocks, today)`: first the month's news of every stock from the
+news socket (`newsOfTheMonthOfEveryStock`: the stocks in dollars from every `NewsSource` in their order, the others only
+from those that `knowsStocksOutsideTheUs()` — two `SourcesInOrder`, `[sources] news of 7 stocks: Finviz 6, Tavily 1`),
+then every stock at once on virtual threads (Tavily's three analyst searches one after another, each `.mentioning(symbol)`,
+the stock's news beside them, then Claude) — a stock no source gave the news of fails before its searches, "no source
+could give the month's news" (only on a failure: Tavily answers for every stock), keeping its previous analysis —, a
+failure caught as the stock's own
 `StockAnalysisOutcome(symbol, reply, searches, failureMessage)` with an `[ai error]` line, and a `StockAnalysisRun` — the
 outcomes **in the order of the stocks given** (the callers pair them by index) and the run's sums — whose
 `[ai] analyzed N of M stocks: …, $0.2056` line it prints; it stores nothing. `api.AnalysisService` — not
@@ -1292,7 +1348,12 @@ source: at its root the sockets and the records every source fills, and **a fold
 own). The pieces:
 - `DataSource` — what every source says about itself: `sourceName()` ("Finviz", "Finnhub") and `isConnected()` (its key
   is set) —, `StockDataSource<Answer>` — a socket for data asked by stock: `answersFor(symbols, today)`, a stock the
-  source doesn't know left out, a failure thrown — and `CompanyFiguresSource`, the socket of the company figures.
+  source doesn't know left out, a failure thrown — and `CompanyFiguresSource`, the socket of the company figures, and
+  (2026-12-02) `NewsSource`, the socket of the analysis's news (`StockDataSource<SearchResults>`, the month's news of
+  each stock; `knowsStocksOutsideTheUs()` — a stock not in dollars is asked only of a source that answers `true`).
+- `SearchResult` / `SearchResults` (moved from `ai` on 2026-12-02): the results a source of web text gives — a page a
+  search found, or a headline of a news feed — with the credits, the addresses the symbol filter left out and
+  `answeredBy`; see the stock analysis above.
 - `SourcesInOrder<Answer>(kindOfData, sourcesInOrder)` — built by its caller from the `List` Spring hands it in
   `@Order`: asks the sources one after another, a source off skipped without a word, one that fails printed (`[sources
   error] Finviz could not give the company figures: …`) and its stocks passed on, the next asked only about the stocks
@@ -1305,9 +1366,22 @@ own). The pieces:
   once more), `FinvizScreenerReader(today).stocksIn(csv)` → `FinvizStock`s (the CSV's column names live only here and in
   `FinvizColumn`, each column under every name it may have), `FinvizCompanyFigures` (`@Order(1)`: a screen without filters
   of only the stocks asked about, `t=`, a hundred a request; the four figures out of Finviz's columns), `FinvizScreen` (the
-  three screens' filters and order, from the user's addresses) and `FinvizScreens.stocksOf(screen, today)`.
+  three screens' filters and order, from the user's addresses) and `FinvizScreens.stocksOf(screen, today)`. Since
+  2026-12-02 the news: `FinvizClient.newsOfOneStockAsCsv(finvizSymbol)` (`export/news`, `v=` `STOCKS_FEED` — "3", the
+  stocks' feed, of the documentation's five —, `t=` one symbol) and `finvizSymbolOf(ibSymbol)` ("BRK B" → "BRK-B", in
+  one place); the two exports share `exportAsCsv` (a call, and once more after a 429); `FinvizCsvLines` /
+  `FinvizCsvLine` (the CSV in lines and fields — quotes, byte-order mark, blank lines, the field count —, both readers');
+  `FinvizNewsReader.newsItemsIn(csv)` → `FinvizNewsItem(symbol, title, publisher, publishedAtNewYorkTime, url)`; and
+  `FinvizNews` (`@Order(1)` of the news: one request a stock, one after another; the headlines of the 30 days before
+  today — `DAYS_OF_NEWS`, its thirtieth day included —, each a `SearchResult` without text, with its publisher and
+  "… New York time", at no credit; a stock without one left out; not through the symbol filter — tagged by the stock,
+  and "Datadog launches…" doesn't write DDOG).
 - `sources/finnhub` (console `[finnhub]`): `FinnhubCompanyFigures` (`@Order(2)`: each stock from its own call, all at once
   on virtual threads) over `FinnhubClient`, below.
+- The news socket's second source is in `ai`: `TavilyNews` (`@Order(2)`: `TavilyClient.searchNews(symbol)
+  .mentioning(symbol)`, every stock at once; an answer for every stock, none found too, so its credit and dropped
+  addresses are kept; a failed search printed — `[ai error] AEVA: the news search failed: …` — and the stock left out;
+  connected by the Tavily key, `knowsStocksOutsideTheUs()` true).
 
 Finnhub (RECOMMENDATIONS_TODO.md, session 2) lives in `sources/finnhub` (until 2026-11-26 the package `stocks`, its own
 rather than `ai` — the user's call, 2026-10-27: its figures don't come from Claude, and the code computes on them, the risk
@@ -1344,6 +1418,12 @@ open holding in USD on each `./run.sh` that reached TWS) asks for it through `So
   from the download's day on (`RecommendationListsReadService.companyFiguresOf`): Finnhub isn't asked for 120 stocks.
 - Finviz writes a share class with a "-" where IB writes a space ("BRK-B", "BRK B"): `FinvizCompanyFigures` asks Finviz's
   and answers under IB's, and the lists are stored under IB's.
+- **Finviz's news export, read live on 2026-12-01** (`t=DDOG,GAU,NVDA`, then `t=GAU`): **up to 100 rows a request, not
+  a stock** — together NVDA took 98, DDOG and GAU 1 each; GAU alone 100, back to 2024 —, so `FinvizNews` asks one stock
+  at a time. The columns Title, Source (the publisher), Date (New York's time, "2026-11-30 12:00:00"), Url, Category,
+  Ticker; **a headline only, no text of the article** (Tavily gives parts of the page); the newest first; every field
+  filled. 73 of the 200 links were `elite.finviz.com/news/…` pages, which open in a browser signed in to Finviz. A
+  stock with no headline in the 30 days (AEVA and REPX had none in the week of 2026-12-02) goes to Tavily.
 - Finviz has no revenue growth of the last 12 months: `FinvizCompanyFigures` gives its latest quarter against the same
   quarter a year before in its place (the "revenue falling" risk sign reacts sooner; the user's OK, 2026-11-29). The
   Company tab says so: "Sales this quarter against a year ago" when Finviz answered (`CompanyPanel`).
@@ -1400,7 +1480,9 @@ and `signal` (appended after it) are the latest analysis and the dot: a `StockAn
 `analystTrend` (the code's since decision 18, under the key that carried Claude's) with `raisedTargetCount` /
 `loweredTargetCount` (appended), and the rest of `StockAnalysisResult` as it is (each action with its
 `sourcePublishedDate`; `moveReason` and `newsEvents` appended at the end on 2026-10-27 — the drawers show the move reason
-under the news, the events only in a listed stock's drawer, without points) — or `null`
+under the news, the events only in a listed stock's drawer, without points —, and `newsAnsweredBy` after them on
+2026-12-02: the stored news' `answeredBy`, "Finviz" or "Tavily", `null` for an analysis without its search results,
+before 2026-10-10) — or `null`
 while the holding has never been analyzed, and the
 `HoldingSignal`, `null` without an analysis; `PortfolioReadService` loads the latest analysis of every holding in one
 query. Appended after them (MY_HOLDINGS_TODO.md, session 2, 2026-11-04/05), what the old page's scanned stock had, shown
@@ -2045,6 +2127,9 @@ the holding's button, open holdings only, and the dot's "?"): under the news, "W
 analysts' list only the actions that state a price target — the rule the trend and the news score count by; the others
 (a rating service's letter or rank, Weiss, Zacks; a rating kept without a target) count for nothing and are left out, with
 a faint "n actions without a price target are not shown" (the user's call, 2026-10-27, after Weiss showed as DOWNGRADED).
+Beside the "News" heading `NewsAnsweredBy` writes the news' source in grey — "from Finviz", "from Tavily" (2026-12-02;
+nothing for an analysis older than its search results) —, and the empty states read "No recent news." and "No
+headlines."; a Finviz headline's link opens the article, on the publisher's site or a Finviz page.
 `ConfirmBeforeRun` (in `AnalyzeControls.tsx`) is every paid run's confirm popover; the Positions toolbar's Analyze uses it
 too.
 
@@ -2132,7 +2217,10 @@ Things that are easy to break:
   `[ib] requesting a year of daily closes for N contracts, in R rounds of up to 50`.
   The
   analysis prints `[ai] analysis ready` (or `[ai] analysis off: … is not set`) at startup, `[ai] analyzed N of M stocks:
-  N Tavily credits, N input and N output tokens, $N` per run, and `[ai error] SYMBOL: why` for a stock that failed. Finnhub prints `[finnhub] Finnhub off: FINNHUB_API_KEY is not set (config/local.env)` at startup
+  N Tavily credits, N input and N output tokens, $N` per run, and `[ai error] SYMBOL: why` for a stock that failed;
+  before it, since 2026-12-02, the news socket's `[sources] news of 8 stocks: Finviz 7, Tavily 1` (a second line for the
+  stocks not in dollars), `[sources error] Finviz could not give the news: …` when Finviz fails, `[ai error] AEVA: the
+  news search failed: …` for Tavily, and `[ai error] AEVA: no source could give the month's news`. Finnhub prints `[finnhub] Finnhub off: FINNHUB_API_KEY is not set (config/local.env)` at startup
   when its key is missing, and nothing when it is set; `[finnhub error] SYMBOL: why` when a call fails during a run.
   Finviz prints `[finviz] Finviz off: FINVIZ_TOKEN is not set (config/local.env)` at startup without its token; a source
   that fails as a whole, `[sources error] Finviz could not give the company figures: …`.
@@ -2171,7 +2259,9 @@ Things that are easy to break:
   `api`, `tax` and `exchangerates`. `sources` (2026-11-26, in place of `stocks`, Finnhub's package since 2026-10-27: the
   sockets and their records at its root, a folder per source — `finviz`, `finnhub` —, each folder using the root and
   `exceptions` and `utils`, never another folder: `ArchitectureTest` checks its folders for cycles) is a source of data like
-  `ib`, used by `calculation`, `db`, `model` and the flows. `recommendationlists` (2026-11-26, the Recommendations lists'
+  `ib`, used by `calculation`, `db`, `model` and the flows — and since 2026-12-02 by `ai` (the news socket: `ai.TavilyNews`
+  implements `sources.NewsSource`, and the pipeline asks it), which is why `SearchResult` / `SearchResults` moved from `ai`
+  to `sources`: `sources` must never use `ai` (a cycle, which `ArchitectureTest` fails). `recommendationlists` (2026-11-26, the Recommendations lists'
   download) is a flow **under** `sync`, like `tax`: `sync.SyncService` calls it, so it must never use `sync` (it was
   kept out of `recommendations` because that package used `sync` then, through the old page's `ScanService`); it uses
   `db`, `model`, `calculation` (`TradingDaySchedule`, `calculation.recommendations`' sorter and picker) and
@@ -2285,7 +2375,8 @@ Things that are easy to break:
   move to Finviz (its plan outside git) is built up to its page — the lists, their sort and picks, the paid analysis of a
   listed stock, the alert and the page with its drawer (V21–V24, browser-checked on the demo, 2026-11-30) —, run on the
   real database since 2026-11-30, and the old page's Java cleaned up on 2026-12-01 (with a symbol without a contract asked
-  for on every sync, and the contract details waited for while IB keeps answering — not checked live yet); next in its
-  plan, the news socket and the star (sessions 4 and 5). HOLDING_DETAILS_TODO.md's sessions 8–9 (detected-change trade drafts, a stale-data banner) are optional
+  for on every sync, and the contract details waited for while IB keeps answering — not checked live yet); its session 4,
+  the news socket — Finviz's headlines first, Tavily's search after them, a month of news —, is built (2026-12-02, checked
+  live on the week's news, not yet on the month's); next in its plan, the star (session 5). HOLDING_DETAILS_TODO.md's sessions 8–9 (detected-change trade drafts, a stale-data banner) are optional
   ideas. There is **no written thesis per holding** (decided 2026-10-06: data, not text): the product is the data on
   each holding that helps decide whether to stay in it — not the IB reader.

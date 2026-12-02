@@ -8,6 +8,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
+import portfolioboss.sources.SearchResult;
+import portfolioboss.sources.SearchResults;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -107,11 +109,12 @@ class TavilyClientTest {
 
         fakeTavily.verify();
         assertThat(searchResults.credits()).isEqualTo(2);
+        assertThat(searchResults.answeredBy()).isEqualTo("Tavily");
         assertThat(searchResults.results()).containsExactly(
                 new SearchResult("Apple (AAPL) Stock Forecast", "https://financhill.com/aapl", "2026-10-05",
-                        "48 analysts: 30 Buy, 16 Hold, 2 Sell. Average price target $328.22."),
+                        "48 analysts: 30 Buy, 16 Hold, 2 Sell. Average price target $328.22.", null),
                 new SearchResult("AAPL Stock Forecast & Price Target", "https://stockanalysis.com/stocks/aapl/forecast/",
-                        null, "The average price target of 44 analysts is $328.09."));
+                        null, "The average price target of 44 analysts is $328.09.", null));
     }
 
     /**
@@ -162,13 +165,14 @@ class TavilyClientTest {
         assertThat(searchResults.credits()).isEqualTo(1);
     }
 
+    /** A month since 2.12.2026, as Finviz's headlines (RECOMMENDATIONS_FINVIZ_TODO.md, session 4). */
     @Test
-    void theNewsSearchAsksForTheWeeksNews() {
+    void theNewsSearchAsksForTheMonthsNews() {
         fakeTavily.expect(requestTo(SEARCH_URL))
                 .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer " + TEST_KEY))
                 .andExpect(jsonPath("$.query").value("AAPL stock news"))
                 .andExpect(jsonPath("$.topic").value("news"))
-                .andExpect(jsonPath("$.time_range").value("week"))
+                .andExpect(jsonPath("$.time_range").value("month"))
                 .andExpect(jsonPath("$.search_depth").value("basic"))
                 .andExpect(jsonPath("$.chunks_per_source").doesNotExist())
                 .andExpect(jsonPath("$.max_results").value(5))

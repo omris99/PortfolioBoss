@@ -26,6 +26,8 @@ import java.util.List;
  * @param loweredTargetCount the price targets lowered
  * @param moveReason         {@code null} when the news doesn't say why the price moved, and before 2026-10-27
  * @param newsEvents         the week's events in the news (RECOMMENDATIONS_TODO.md, decision 13); none before 2026-10-27
+ * @param newsAnsweredBy     the source of the news Claude read, "Finviz" or "Tavily" (RECOMMENDATIONS_FINVIZ_TODO.md,
+ *                           session 4); {@code null} for an analysis stored before 2026-10-10, without its search results
  */
 public record StockAnalysisResponse(
         Instant analyzedAt,
@@ -40,7 +42,8 @@ public record StockAnalysisResponse(
         int raisedTargetCount,
         int loweredTargetCount,
         MoveReason moveReason,
-        List<NewsEvent> newsEvents) {
+        List<NewsEvent> newsEvents,
+        String newsAnsweredBy) {
 
     /** {@code consensus} and the trend are worked out by {@code PortfolioReadService} on every read, never stored. */
     public StockAnalysisResponse(StockAnalysisEntity analysis, AnalystConsensus consensus,
@@ -58,6 +61,7 @@ public record StockAnalysisResponse(
                 analystTrend.raisedTargetCount(),
                 analystTrend.loweredTargetCount(),
                 analysis.result().moveReason(),
-                analysis.result().newsEvents());
+                analysis.result().newsEvents(),
+                analysis.searchResults() == null ? null : analysis.searchResults().news().answeredBy());
     }
 }

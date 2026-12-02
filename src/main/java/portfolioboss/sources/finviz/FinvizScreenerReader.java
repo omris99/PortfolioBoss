@@ -35,7 +35,6 @@ public record FinvizScreenerReader(LocalDate today) {
     /** A date without a year more than this far from {@code today} belongs to the year before or after. */
     private static final int MONTHS_A_DATE_WITHOUT_A_YEAR_IS_FROM_TODAY = 6;
     private static final String FINVIZ_MISSING_VALUE = "-";
-    private static final String BYTE_ORDER_MARK = "﻿";
     /** The US market opens at 9:30 and closes at 16:00, New York's time — the time Finviz writes. */
     private static final LocalTime MARKET_OPEN = LocalTime.of(9, 30);
     private static final LocalTime MARKET_CLOSE = LocalTime.of(16, 0);
@@ -61,28 +60,11 @@ public record FinvizScreenerReader(LocalDate today) {
      *                                    has more or fewer fields than the header, or a value can't be read
      */
     public List<FinvizStock> stocksIn(String csv) {
-        String text = csv == null ? "" : csv;
-        if (text.startsWith(BYTE_ORDER_MARK)) {
-            text = text.substring(BYTE_ORDER_MARK.length());
-        }
-        List<List<String>> rows = rowsOf(text);
-        if (rows.isEmpty()) {
-            throw new FinvizUnavailableException("Finviz's answer is empty");
-        }
-        Map<FinvizColumn, Integer> placeOfEachColumn = placeOfEachColumnIn(rows.getFirst(), text);
-        int headerFieldCount = rows.getFirst().size();
+        FinvizCsvLines csvLines = new FinvizCsvLines(csv);
+        Map<FinvizColumn, Integer> placeOfEachColumn = placeOfEachColumnIn(csvLines.header(), csvLines.text());
         List<FinvizStock> stocks = new ArrayList<>();
-        for (int rowIndex = 1; rowIndex < rows.size(); rowIndex++) {
-            List<String> fields = rows.get(rowIndex);
-            if (isBlankLine(fields)) {
-                continue;
-            }
-            int lineNumber = rowIndex + 1;
-            if (fields.size() != headerFieldCount) {
-                throw new FinvizUnavailableException("line " + lineNumber + " of Finviz's CSV has " + fields.size()
-                        + " fields, its header " + headerFieldCount);
-            }
-            stocks.add(stockIn(new CsvRow(lineNumber, fields, placeOfEachColumn)));
+        for (FinvizCsvLine line : csvLines.linesAfterTheHeader()) {
+            stocks.add(stockIn(new CsvRow(line.lineNumber(), line.fields(), placeOfEachColumn)));
         }
         return stocks;
     }
@@ -207,49 +189,6 @@ public record FinvizScreenerReader(LocalDate today) {
             return monthAndDay.atYear(today.getYear() - 1);
         }
         return thisYears;
-    }
-
-    /**
-     * The CSV's rows and their fields: a field may be in quotes, with commas and doubled quotes ({@code ""}) inside it;
-     * a line ends with a line feed, with or without a carriage return before it.
-     */
-    private List<List<String>> rowsOf(String text) {
-        List<List<String>> rows = new ArrayList<>();
-        List<String> fields = new ArrayList<>();
-        StringBuilder field = new StringBuilder();
-        boolean insideQuotes = false;
-        int index = 0;
-        while (index < text.length()) {
-            char character = text.charAt(index);
-            boolean nextIsAQuote = index + 1 < text.length() && text.charAt(index + 1) == '"';
-            if (insideQuotes && character == '"' && nextIsAQuote) {
-                field.append('"');
-                index++;
-            } else if (character == '"') {
-                insideQuotes = !insideQuotes;
-            } else if (insideQuotes || (character != ',' && character != '\n' && character != '\r')) {
-                field.append(character);
-            } else if (character == ',') {
-                fields.add(field.toString());
-                field.setLength(0);
-            } else if (character == '\n' || !(index + 1 < text.length() && text.charAt(index + 1) == '\n')) {
-                // a line feed, or a carriage return alone; a carriage return before a line feed waits for it
-                fields.add(field.toString());
-                field.setLength(0);
-                rows.add(fields);
-                fields = new ArrayList<>();
-            }
-            index++;
-        }
-        if (field.length() > 0 || !fields.isEmpty()) {
-            fields.add(field.toString());
-            rows.add(fields);
-        }
-        return rows;
-    }
-
-    private boolean isBlankLine(List<String> fields) {
-        return fields.stream().allMatch(String::isBlank);
     }
 
     /** One stock's line: its number in the CSV (the header is line 1), its fields, and where each column is. */

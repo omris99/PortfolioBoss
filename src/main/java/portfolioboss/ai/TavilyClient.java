@@ -6,6 +6,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import portfolioboss.sources.SearchResult;
+import portfolioboss.sources.SearchResults;
 
 import java.time.Duration;
 import java.util.List;
@@ -18,6 +20,9 @@ import java.util.Map;
  */
 @Component
 public class TavilyClient {
+
+    /** The name the screens show beside its results: "News · from Tavily". */
+    public static final String SOURCE_NAME = "Tavily";
 
     private static final String SEARCH_URL = "https://api.tavily.com/search";
     /** How long one search may take; a slower one fails, and the stock with it. */
@@ -104,12 +109,15 @@ public class TavilyClient {
                 "include_usage", true));
     }
 
-    /** The week's news, 1 credit. */
+    /**
+     * The month's news, 1 credit — a month since 2.12.2026 (RECOMMENDATIONS_FINVIZ_TODO.md, session 4), as Finviz's
+     * headlines: the news is the same stretch whichever source answers.
+     */
     public SearchResults searchNews(String symbol) {
         return search(Map.of(
                 "query", symbol + " stock news",
                 "topic", "news",
-                "time_range", "week",
+                "time_range", "month",
                 "search_depth", "basic",
                 "max_results", MAX_RESULTS,
                 "exclude_domains", EXCLUDED_DOMAINS,
@@ -136,7 +144,7 @@ public class TavilyClient {
         private SearchResults toSearchResults() {
             List<SearchResult> searchResults = results == null ? List.of() : results;
             int credits = usage == null ? 0 : usage.credits();
-            return new SearchResults(searchResults, credits);
+            return new SearchResults(searchResults, credits, SOURCE_NAME);
         }
     }
 

@@ -1,5 +1,6 @@
 package portfolioboss.sources.finviz;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import portfolioboss.sources.CompanyFacts;
 import portfolioboss.sources.Stock;
@@ -11,6 +12,7 @@ import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
@@ -37,6 +39,12 @@ class FinvizCompanyFiguresTest {
 
     private final FinvizClient finvizClient = mock(FinvizClient.class);
     private final FinvizCompanyFigures finvizCompanyFigures = new FinvizCompanyFigures(finvizClient);
+
+    /** The stand-in writes a symbol as Finviz does: the rule is the client's, not a call to Finviz. */
+    @BeforeEach
+    void writeTheSymbolsAsFinvizDoes() {
+        given(finvizClient.finvizSymbolOf(anyString())).willCallRealMethod();
+    }
 
     /** ABCD's row has a date and BRK-B's none: neither answer has a next report. */
     @Test

@@ -13,6 +13,8 @@ import com.anthropic.models.messages.StructuredOutputConfig;
 import com.anthropic.models.messages.StructuredTextBlock;
 import com.anthropic.models.messages.Usage;
 import org.springframework.stereotype.Component;
+import portfolioboss.sources.SearchResult;
+import portfolioboss.sources.SearchResults;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -44,6 +46,8 @@ public class StockAnalyzer {
      * "default"}, a beta). Unlikely here, but recommended for every Sonnet 5.5 call; other refusals still fail.
      */
     private static final String REFUSAL_FALLBACK_BETA = "server-side-fallback-2026-07-01";
+    /** In place of the text of a result that has none — a news headline of Finviz's; the instructions name it. */
+    private static final String ONLY_THE_HEADLINE = "only the headline: the article's text is not given";
 
     /**
      * Session 0's instructions, with decision 16's change — a consensus per source, never merged or chosen —, decision
@@ -51,7 +55,8 @@ public class StockAnalyzer {
      * the actions, up to 10 of them, each once —, decision 20's — each action's result date —, decision 21's — the two
      * news searches for actions, roundups of several companies, dates without a year, headlines from the news only —
      * and the reason the price has been moving and the week's events, from the news only (RECOMMENDATIONS_TODO.md,
-     * decisions 4 and 13).
+     * decisions 4 and 13) — and, since Finviz gives the news (RECOMMENDATIONS_FINVIZ_TODO.md, session 4), a news result
+     * that is a headline without its text, and the month's news, the newest weighing most.
      */
     private static final String INSTRUCTIONS = """
             You extract facts about one stock from web search results, for a long-term investor's portfolio tool. \
@@ -90,15 +95,19 @@ public class StockAnalyzer {
             stated has previousPriceTarget null. url is the result it comes from, and sourcePublishedDate that \
             result's published date, or null.
 
-            headlines: up to 3 of the most important news headlines about this stock from the last 14 days, from \
+            news_search_results may hold headlines without their text — a result marked "only the headline" —, each \
+            with its publisher. Read what the headline itself says, and don't guess what the article adds.
+
+            headlines: up to 3 of the most important news headlines about this stock from the last month, from \
             news_search_results, the title word for word as published, with the date, the publisher as source, and \
             the url of the result.
 
-            sentiment: how the news in news_search_results reads for someone who holds the stock: POSITIVE, NEUTRAL \
-            or NEGATIVE; null when there is no news from the last 14 days. sentimentReason: one short sentence in \
-            English saying why, or null.
+            sentiment: how the news in news_search_results reads for someone who holds the stock, the newest weighing \
+            most: POSITIVE, NEUTRAL or NEGATIVE; null when there is no news from the last month. sentimentReason: one \
+            short sentence in English saying why, or null.
 
-            moveReason: why the stock's price has been moving, as the news in news_search_results explains it — \
+            moveReason: why the stock's price has been moving, as the news in news_search_results explains it, the \
+            newest weighing most — \
             for example an earnings report, guidance, a contract or a product —, in one short sentence in English, \
             with the title of the result it rests on, word for word, and its url. A result that only reports the \
             price moving, without a cause, doesn't explain it. null when the news doesn't say why the price moved.
@@ -128,9 +137,9 @@ public class StockAnalyzer {
     }
 
     /**
-     * Claude reads {@code searches} as given — {@code analysis.AnalysisService} keeps only the results that name the stock
-     * ({@link StockSearches#mentioning}, decision 17). A refusal, or an answer cut off at {@link #MAX_TOKENS}, fails the
-     * stock: an {@code IllegalStateException} with a message the UI can show.
+     * Claude reads {@code searches} as given — {@link StockAnalysisPipeline} keeps only the results that name the stock
+     * (decision 17). A refusal, or an answer cut off at {@link #MAX_TOKENS}, fails the stock: an
+     * {@code IllegalStateException} with a message the UI can show.
      */
     public ClaudeReply analyze(StockToAnalyze stock, LocalDate today, StockSearches searches) {
         if (anthropicClient == null) {
@@ -185,15 +194,28 @@ public class StockAnalyzer {
     private String describeResults(String tagName, SearchResults searchResults) {
         StringBuilder description = new StringBuilder("<" + tagName + ">\n");
         for (SearchResult result : searchResults.results()) {
-            description.append("<result>\n")
-                    .append("title: ").append(result.title()).append("\n")
-                    .append("url: ").append(result.url()).append("\n")
-                    .append("published: ").append(result.publishedDate() == null ? "unknown" : result.publishedDate())
-                    .append("\n")
-                    .append(result.content()).append("\n")
-                    .append("</result>\n");
+            description.append(describeResult(result));
         }
         return description.append("</").append(tagName).append(">").toString();
+    }
+
+    /**
+     * One result: its title, who published it when the source says (Finviz's news), its address and date, then the
+     * parts of the page that match the search — or, for a headline without its text, "only the headline".
+     */
+    private String describeResult(SearchResult result) {
+        StringBuilder description = new StringBuilder("<result>\n")
+                .append("title: ").append(result.title()).append("\n");
+        if (result.publisher() != null) {
+            description.append("publisher: ").append(result.publisher()).append("\n");
+        }
+        return description
+                .append("url: ").append(result.url()).append("\n")
+                .append("published: ").append(result.publishedDate() == null ? "unknown" : result.publishedDate())
+                .append("\n")
+                .append(result.content() == null ? ONLY_THE_HEADLINE : result.content()).append("\n")
+                .append("</result>\n")
+                .toString();
     }
 
     private StockAnalysisResult readResult(StructuredMessage<StockAnalysisResult> response) {

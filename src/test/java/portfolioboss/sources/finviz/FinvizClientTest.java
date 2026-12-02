@@ -33,6 +33,7 @@ class FinvizClientTest {
 
     private static final String TEST_TOKEN = "finviz-test-token";
     private static final String EXPORT_URL = "https://elite.finviz.com/export/screener";
+    private static final String NEWS_EXPORT_URL = "https://elite.finviz.com/export/news";
     private static final String A_SCREEN = "\"Ticker\"\n\"ABCD\"\n";
 
     private final RestClient.Builder restClientBuilder = RestClient.builder();
@@ -127,6 +128,47 @@ class FinvizClientTest {
                 .isInstanceOf(FinvizUnavailableException.class)
                 .hasMessage("no answer from Finviz (Read timed out)")
                 .hasMessageNotContaining(TEST_TOKEN);
+    }
+
+    /**
+     * RECOMMENDATIONS_FINVIZ_TODO.md, session 4: the news export of the documentation (1.12.2026) — the stocks' feed,
+     * {@code v=3}, of one stock — with the token, and nothing of a screen's.
+     */
+    @Test
+    void asksForTheNewsOfOneStockFromTheStocksFeedWithTheToken() {
+        String news = "\"Title\",\"Source\",\"Date\",\"Url\",\"Category\",\"Ticker\"\n";
+        fakeFinviz.expect(requestTo(startsWith(NEWS_EXPORT_URL + "?")))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(queryParam("v", "3"))
+                .andExpect(queryParam("t", "BRK-B"))
+                .andExpect(queryParam("auth", TEST_TOKEN))
+                .andExpect(hasNoParameter("c"))
+                .andExpect(hasNoParameter("type"))
+                .andRespond(withSuccess(news, MediaType.TEXT_PLAIN));
+
+        String csv = finvizClient.newsOfOneStockAsCsv("BRK-B");
+
+        assertThat(csv).isEqualTo(news);
+        fakeFinviz.verify();
+    }
+
+    /** The news is tried once more after a 429 as a screen is, and fails without the token in its message. */
+    @Test
+    void theNewsFailsAsAScreenDoesWithoutTheToken() {
+        fakeFinviz.expect(twice(), requestTo(startsWith(NEWS_EXPORT_URL)))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "0"));
+
+        assertThatThrownBy(() -> finvizClient.newsOfOneStockAsCsv("ABCD"))
+                .isInstanceOf(FinvizUnavailableException.class)
+                .hasMessage("Finviz refused two requests in a row: its limit is 10 requests in 5 seconds (HTTP 429)")
+                .hasMessageNotContaining(TEST_TOKEN);
+    }
+
+    /** IB writes a share class with a space, Finviz with a "-". */
+    @Test
+    void aSymbolIsWrittenAsFinvizWritesIt() {
+        assertThat(finvizClient.finvizSymbolOf("BRK B")).isEqualTo("BRK-B");
+        assertThat(finvizClient.finvizSymbolOf(" ABCD ")).isEqualTo("ABCD");
     }
 
     @Test

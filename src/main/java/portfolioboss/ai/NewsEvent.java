@@ -3,7 +3,7 @@ package portfolioboss.ai;
 import jakarta.annotation.Nullable;
 
 /**
- * One event the week's news reports about the stock (RECOMMENDATIONS_TODO.md, decision 13): its kind, how big it is,
+ * One event the month's news reports about the stock (RECOMMENDATIONS_TODO.md, decision 13): its kind, how big it is,
  * and the result it comes from, so that it can be checked. Several results about the same event make one.
  * {@code @Nullable} as in {@link SourceConsensus}.
  *

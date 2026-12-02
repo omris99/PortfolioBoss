@@ -8,7 +8,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import portfolioboss.ai.ClaudeReply;
-import portfolioboss.ai.SearchResults;
 import portfolioboss.ai.StockAnalysisOutcome;
 import portfolioboss.ai.StockAnalysisRun;
 import portfolioboss.ai.StockSearches;
@@ -16,6 +15,7 @@ import portfolioboss.analysis.AnalysisService;
 import portfolioboss.exceptions.AnalysisOffException;
 import portfolioboss.exceptions.HoldingIsClosedException;
 import portfolioboss.exceptions.HoldingNotFoundException;
+import portfolioboss.sources.SearchResults;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -64,8 +64,9 @@ class AnalysisControllerTest {
      * none of Claude's result, so there is none.
      */
     private StockAnalysisRun runOfOneAnalyzedAndOneFailed() {
-        StockSearches searchesOfFiveCredits = new StockSearches(new SearchResults(List.of(), 2),
-                new SearchResults(List.of(), 1), new SearchResults(List.of(), 1), new SearchResults(List.of(), 1));
+        StockSearches searchesOfFiveCredits = new StockSearches(new SearchResults(List.of(), 2, "Tavily"),
+                new SearchResults(List.of(), 1, "Tavily"), new SearchResults(List.of(), 1, "Tavily"),
+                new SearchResults(List.of(), 1, "Tavily"));
         ClaudeReply reply = new ClaudeReply(null, "claude-sonnet-5-5", 21_000, 1_800, new BigDecimal("0.060000"));
         return new StockAnalysisRun(List.of(
                 new StockAnalysisOutcome("AAPL", reply, searchesOfFiveCredits, null),

@@ -15,11 +15,14 @@ import portfolioboss.exceptions.FinvizUnavailableException;
 import portfolioboss.utils.Utils;
 
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * Finviz Elite's export of a screen as CSV (RECOMMENDATIONS_FINVIZ_TODO.md, decisions 3 and 9). Read only: it sends
- * Finviz the screen's filters, its order and the symbols asked about — nothing else about the portfolio (decision 7).
+ * Finviz Elite's exports as CSV: a screen (RECOMMENDATIONS_FINVIZ_TODO.md, decisions 3 and 9) and a stock's news (session
+ * 4). Read only: it sends Finviz the screen's filters, its order and the symbols asked about — nothing else about the
+ * portfolio (decision 7).
  * The token — {@code FINVIZ_TOKEN} in the git-ignored {@code config/local.env}, or an environment variable of the same
  * name, which wins — goes in the address, so no failure of this class carries the address: each one becomes a
  * {@link FinvizUnavailableException} with a message of its own. Without the token Finviz is off and the app works as
@@ -38,7 +41,14 @@ public class FinvizClient {
      * follow redirects reads as an empty answer.
      */
     private static final String SCREEN_EXPORT_URL = "https://elite.finviz.com/export/screener";
+    /** Where the news is exported, from the same documentation (1.12.2026). */
+    private static final String NEWS_EXPORT_URL = "https://elite.finviz.com/export/news";
     private static final String TOKEN_PARAMETER = "auth";
+    /**
+     * The news export's {@code v}, which feed comes back (Finviz's documentation): 1 the market's news by time, 2 by
+     * source, 3 the stocks' feed — each row with its symbol —, 4 ETFs, 5 crypto.
+     */
+    private static final String STOCKS_FEED = "3";
     /** The export's {@code type}: stocks only, as in the Stock Screener. Without it, ETFs come too. */
     private static final String STOCKS_ONLY = "stocks";
     /** Finviz's "Custom" view: the columns are the ones {@link #COLUMNS} names. */
@@ -91,8 +101,49 @@ public class FinvizClient {
      * @throws FinvizUnavailableException when Finviz refuses, doesn't answer, or answers with an error
      */
     public String screenAsCsv(String filters, String order, List<String> symbols) {
+        Map<String, String> parameters = new LinkedHashMap<>();
+        parameters.put("type", STOCKS_ONLY);
+        parameters.put("v", CUSTOM_VIEW);
+        if (!filters.isEmpty()) {
+            parameters.put("f", filters);
+        }
+        if (order != null) {
+            parameters.put("o", order);
+        }
+        if (!symbols.isEmpty()) {
+            parameters.put("t", String.join(",", symbols));
+        }
+        parameters.put("c", COLUMNS);
+        return exportAsCsv(SCREEN_EXPORT_URL, parameters);
+    }
+
+    /**
+     * The latest news of one stock as Finviz exports it, the newest first: up to 100 headlines, Finviz's limit of a
+     * request — of the whole request, not of each stock: asked together, NVDA took 98 of the 100 and GAU 1 (1.12.2026),
+     * so each stock is asked alone. Each headline with who published it, when and its address; no text of the article.
+     *
+     * @param finvizSymbol as Finviz writes it ("BRK-B"): {@link #finvizSymbolOf}
+     * @throws FinvizUnavailableException when Finviz refuses, doesn't answer, or answers with an error
+     */
+    public String newsOfOneStockAsCsv(String finvizSymbol) {
+        Map<String, String> parameters = new LinkedHashMap<>();
+        parameters.put("v", STOCKS_FEED);
+        parameters.put("t", finvizSymbol);
+        return exportAsCsv(NEWS_EXPORT_URL, parameters);
+    }
+
+    /** IB writes a share class with a space where Finviz writes a "-": IB's "BRK B" is Finviz's "BRK-B". */
+    public String finvizSymbolOf(String ibSymbol) {
+        return ibSymbol.trim().replace(' ', '-');
+    }
+
+    /**
+     * One export, its parameters in the address with the token after them. A refusal because of Finviz's limit of
+     * requests is tried once more, after the wait Finviz asks for.
+     */
+    private String exportAsCsv(String exportAddress, Map<String, String> parameters) {
         try {
-            return callFinviz(filters, order, symbols);
+            return callFinviz(exportAddress, parameters);
         } catch (RestClientResponseException e) {
             if (!isTooManyRequests(e)) {
                 throw failureOf(e);
@@ -100,7 +151,7 @@ public class FinvizClient {
             waitBeforeTryingAgain(waitAskedForIn(e));
         }
         try {
-            return callFinviz(filters, order, symbols);
+            return callFinviz(exportAddress, parameters);
         } catch (RestClientResponseException e) {
             if (isTooManyRequests(e)) {
                 throw new FinvizUnavailableException(
@@ -111,26 +162,15 @@ public class FinvizClient {
     }
 
     /**
-     * One call. An answer with an error status is passed on as Spring's exception, for {@link #screenAsCsv} to look at —
+     * One call. An answer with an error status is passed on as Spring's exception, for {@link #exportAsCsv} to look at —
      * its message is the status and the answer's body, without the address. Any other failure becomes a message of its
      * own: Spring's messages name the address, and the token is part of it.
      */
-    private String callFinviz(String filters, String order, List<String> symbols) {
+    private String callFinviz(String exportAddress, Map<String, String> parameters) {
         try {
             return restClient.get()
-                    .uri(SCREEN_EXPORT_URL, uriBuilder -> {
-                        uriBuilder.queryParam("type", STOCKS_ONLY);
-                        uriBuilder.queryParam("v", CUSTOM_VIEW);
-                        if (!filters.isEmpty()) {
-                            uriBuilder.queryParam("f", filters);
-                        }
-                        if (order != null) {
-                            uriBuilder.queryParam("o", order);
-                        }
-                        if (!symbols.isEmpty()) {
-                            uriBuilder.queryParam("t", String.join(",", symbols));
-                        }
-                        uriBuilder.queryParam("c", COLUMNS);
+                    .uri(exportAddress, uriBuilder -> {
+                        parameters.forEach((name, value) -> uriBuilder.queryParam(name, value));
                         uriBuilder.queryParam(TOKEN_PARAMETER, finvizToken);
                         return uriBuilder.build();
                     })
