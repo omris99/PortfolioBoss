@@ -4,6 +4,8 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import portfolioboss.exceptions.TwsBusyException;
 import portfolioboss.exceptions.TwsUnavailableException;
+import portfolioboss.followedstocks.FollowedStocksSyncService;
+import portfolioboss.followedstocks.FollowedStocksToRead;
 import portfolioboss.ib.Holding;
 import portfolioboss.ib.PortfolioSnapshot;
 import portfolioboss.ib.TwsReader;
@@ -22,15 +24,19 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * One sync from TWS, the same for its two callers — {@code ./run.sh}'s startup and the Sync now button
  * (MY_HOLDINGS_TODO.md, session 5א): the Recommendations page's lists from Finviz once a trading day
  * ({@link RecommendationListsDownloadService}, RECOMMENDATIONS_FINVIZ_TODO.md, session 2) — before TWS, so that the same
- * connection finds their stocks —, then the reading from TWS through {@link TwsReader} — the portfolio, the holdings'
- * contract details and Dow Jones targets, the contracts of the lists' stocks, the daily closes —, then the
+ * connection finds their stocks —, and the followed stocks' figures once a trading day ({@link FollowedStocksSyncService},
+ * session 5), then the reading from TWS through {@link TwsReader} — the portfolio, the holdings' contract details, the
+ * Dow Jones targets of the holdings and the followed stocks, the contracts of the lists' and the followed stocks'
+ * symbols, the daily closes —, then the
  * company figures of the holdings in dollars (Finviz first, then Finnhub: RECOMMENDATIONS_FINVIZ_TODO.md, decision 9),
  * then all of it stored in one transaction
  * ({@link PortfolioSyncService}), then the contracts found for the lists' stocks, then a {@link PortfolioSyncedEvent} for
@@ -63,6 +69,7 @@ public class SyncService {
     private final CapitalGainsTaxService capitalGainsTaxService;
     private final StockSplitDetectionService stockSplitDetectionService;
     private final RecommendationListsDownloadService recommendationListsDownloadService;
+    private final FollowedStocksSyncService followedStocksSyncService;
 
     /**
      * @param companyFiguresSources every source of the company figures, in their {@code @Order} — Spring hands them so
@@ -74,7 +81,8 @@ public class SyncService {
                        SettlementDayRatesService settlementDayRatesService,
                        CapitalGainsTaxService capitalGainsTaxService,
                        StockSplitDetectionService stockSplitDetectionService,
-                       RecommendationListsDownloadService recommendationListsDownloadService) {
+                       RecommendationListsDownloadService recommendationListsDownloadService,
+                       FollowedStocksSyncService followedStocksSyncService) {
         this.twsReader = twsReader;
         this.portfolioSyncService = portfolioSyncService;
         this.companyFigures = new SourcesInOrder<>("company figures", companyFiguresSources);
@@ -85,6 +93,7 @@ public class SyncService {
         this.capitalGainsTaxService = capitalGainsTaxService;
         this.stockSplitDetectionService = stockSplitDetectionService;
         this.recommendationListsDownloadService = recommendationListsDownloadService;
+        this.followedStocksSyncService = followedStocksSyncService;
     }
 
     /**
@@ -93,9 +102,11 @@ public class SyncService {
      * last sync stored. A database failure of the sync is thrown — the startup exits on it.
      */
     public void syncAtStartup() throws InterruptedException {
-        ListedStocksToRead listedStocksToRead = downloadTheListsWhenDue();
-        TwsReading reading = twsReader.readPortfolio(listedStocksToRead.symbolsToFind(),
-                listedStocksToRead.conIdsToReadClosesOf());
+        Instant now = Instant.now();
+        ListedStocksToRead listedStocksToRead = downloadTheListsWhenDue(now);
+        FollowedStocksToRead followedStocksToRead = refreshTheFollowedStocksWhenDue(now);
+        TwsReading reading = twsReader.readPortfolio(symbolsToFindOf(listedStocksToRead, followedStocksToRead),
+                conIdsToReadClosesOf(listedStocksToRead, followedStocksToRead), followedStocksToRead.conIdsToRead());
         if (reading == null) {
             // TwsReader already printed why.
             System.out.println("[db] TWS unreachable; serving the portfolio from the last sync, if any");
@@ -104,6 +115,7 @@ public class SyncService {
         }
         storeWithCompanyFigures(reading);
         storeTheContractsOfTheListedStocks(listedStocksToRead, reading);
+        storeTheContractsOfTheFollowedStocks(reading);
         announceTheStoredSync();
         downloadMissingFlexReports(reading.snapshot());
         storeNewStockSplits();
@@ -119,11 +131,14 @@ public class SyncService {
      * @throws TwsUnavailableException when TWS can't be read
      */
     public PortfolioSnapshot syncNow() throws InterruptedException {
-        ListedStocksToRead listedStocksToRead = downloadTheListsWhenDue();
-        TwsReading reading = twsReader.readPortfolioUnlessBusy(listedStocksToRead.symbolsToFind(),
-                listedStocksToRead.conIdsToReadClosesOf());
+        Instant now = Instant.now();
+        ListedStocksToRead listedStocksToRead = downloadTheListsWhenDue(now);
+        FollowedStocksToRead followedStocksToRead = refreshTheFollowedStocksWhenDue(now);
+        TwsReading reading = twsReader.readPortfolioUnlessBusy(symbolsToFindOf(listedStocksToRead, followedStocksToRead),
+                conIdsToReadClosesOf(listedStocksToRead, followedStocksToRead), followedStocksToRead.conIdsToRead());
         storeWithCompanyFigures(reading);
         storeTheContractsOfTheListedStocks(listedStocksToRead, reading);
+        storeTheContractsOfTheFollowedStocks(reading);
         announceTheStoredSync();
         downloadMissingFlexReports(reading.snapshot());
         storeNewStockSplits();
@@ -136,10 +151,47 @@ public class SyncService {
      * Before TWS: the lists from Finviz when a download is due — never failing the sync —, then what the reading asks IB
      * for them: the symbols without a contract on every sync, and the closes once a trading day, Finviz connected or not.
      */
-    private ListedStocksToRead downloadTheListsWhenDue() {
-        Instant now = Instant.now();
+    private ListedStocksToRead downloadTheListsWhenDue(Instant now) {
         recommendationListsDownloadService.downloadWhenDue(now);
         return recommendationListsDownloadService.listedStocksToRead(now);
+    }
+
+    /**
+     * After the lists' download, whose rows it takes: the followed stocks' figures and next report once a trading day —
+     * never failing the sync —, then what the reading asks IB for them, on every sync (RECOMMENDATIONS_FINVIZ_TODO.md,
+     * session 5).
+     */
+    private FollowedStocksToRead refreshTheFollowedStocksWhenDue(Instant now) {
+        followedStocksSyncService.refreshWhenDue(now);
+        return followedStocksSyncService.followedStocksToRead();
+    }
+
+    /** The lists' symbols without a contract and the followed stocks', each once. */
+    private List<String> symbolsToFindOf(ListedStocksToRead listedStocksToRead,
+                                         FollowedStocksToRead followedStocksToRead) {
+        Set<String> symbolsToFind = new LinkedHashSet<>(listedStocksToRead.symbolsToFind());
+        symbolsToFind.addAll(followedStocksToRead.symbolsToFind());
+        return List.copyOf(symbolsToFind);
+    }
+
+    /** The lists' contracts when their closes are due, and the followed stocks' on every sync, each once. */
+    private List<Integer> conIdsToReadClosesOf(ListedStocksToRead listedStocksToRead,
+                                               FollowedStocksToRead followedStocksToRead) {
+        Set<Integer> conIds = new LinkedHashSet<>(listedStocksToRead.conIdsToReadClosesOf());
+        conIds.addAll(followedStocksToRead.conIdsToRead());
+        return List.copyOf(conIds);
+    }
+
+    /**
+     * After the store: the contracts found for the followed stocks' symbols. A failure is printed and the sync goes on:
+     * the next sync asks for the symbols again.
+     */
+    private void storeTheContractsOfTheFollowedStocks(TwsReading reading) {
+        try {
+            followedStocksSyncService.storeContractsFound(reading.conIdsFoundBySymbol());
+        } catch (RuntimeException e) {
+            System.err.println("[db error] could not store the contracts of the followed stocks: " + e.getMessage());
+        }
     }
 
     /**

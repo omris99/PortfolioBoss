@@ -12,10 +12,12 @@ import java.util.List;
  * @param downloadedAt    when the lists shown were downloaded; {@code null} before the first download
  * @param lists           fast growth, slow growth and value, in that order; empty before the first download
  * @param mostRecommendationsInAList how many recommendations a list has at most: "up to three from each list"
+ * @param followedStocks  the stocks marked with a star, the latest star first (session 5); empty when none is
  */
 public record RecommendationListsResponse(
         boolean finvizConnected,
         Instant downloadedAt,
         List<RecommendationListResponse> lists,
-        int mostRecommendationsInAList) {
+        int mostRecommendationsInAList,
+        List<FollowedStockResponse> followedStocks) {
 }

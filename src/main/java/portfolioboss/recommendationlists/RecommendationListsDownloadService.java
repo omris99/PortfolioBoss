@@ -213,26 +213,10 @@ public class RecommendationListsDownloadService {
     /** In Finviz's order; a symbol Finviz sends twice is kept once, as it first came. */
     private List<ScreenedStock> screenedStocksOf(List<FinvizStock> finvizStocks) {
         Map<String, ScreenedStock> stocksBySymbol = new LinkedHashMap<>();
-        finvizStocks.forEach(finvizStock -> stocksBySymbol.putIfAbsent(ibSymbolOf(finvizStock.symbol()),
-                screenedStockOf(finvizStock)));
+        finvizStocks.stream()
+                .map(ScreenedStockFromFinviz::new)
+                .forEach(stockFromFinviz -> stocksBySymbol.putIfAbsent(stockFromFinviz.ibSymbol(),
+                        stockFromFinviz.screenedStock()));
         return List.copyOf(stocksBySymbol.values());
-    }
-
-    /** Finviz's row as the app keeps it: the same figures, the symbol as IB writes it. */
-    private ScreenedStock screenedStockOf(FinvizStock finvizStock) {
-        return new ScreenedStock(ibSymbolOf(finvizStock.symbol()), finvizStock.companyName(), finvizStock.sector(),
-                finvizStock.industry(), finvizStock.country(), finvizStock.marketCapMillions(), finvizStock.price(),
-                finvizStock.pe(), finvizStock.forwardPe(), finvizStock.peg(), finvizStock.priceToSales(),
-                finvizStock.priceToBook(), finvizStock.priceToFreeCashFlow(),
-                finvizStock.epsGrowthPast5YearsPercent(), finvizStock.salesGrowthPast5YearsPercent(),
-                finvizStock.salesGrowthQuarterOverQuarterPercent(), finvizStock.grossMarginPercent(),
-                finvizStock.operatingMarginPercent(), finvizStock.netProfitMarginPercent(), finvizStock.debtToEquity(),
-                finvizStock.latestOrNextEarningsDate(), finvizStock.analystTargetPrice(),
-                finvizStock.analystRecommendation());
-    }
-
-    /** Finviz writes a share class with a "-" where IB writes a space: "BRK-B", "BRK B". */
-    private String ibSymbolOf(String finvizSymbol) {
-        return finvizSymbol.replace('-', ' ');
     }
 }

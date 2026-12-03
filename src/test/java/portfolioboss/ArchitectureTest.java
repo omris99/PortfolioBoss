@@ -23,7 +23,8 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
  * <ol>
  *   <li>the root — {@code Main}, {@code TwsPortfolioRunner}, {@code AppMetadata} — and {@code ui}: the app starting;</li>
  *   <li>{@code api}, the door: controllers, requests and responses, the services that only serve them;</li>
- *   <li>the flows — {@code sync}, {@code recommendations}, {@code analysis}, {@code alerts}, {@code tax}: what runs;</li>
+ *   <li>the flows — {@code sync}, {@code recommendations}, {@code recommendationlists}, {@code followedstocks},
+ *   {@code analysis}, {@code alerts}, {@code tax}: what runs;</li>
  *   <li>{@code db}: what is stored, and only that;</li>
  *   <li>{@code calculation}: the pure rules;</li>
  *   <li>{@code model}: the values stored or sent as they are;</li>
@@ -42,8 +43,8 @@ class ArchitectureTest {
             .importPackages("portfolioboss");
 
     private static final String[] FLOW_PACKAGES = {"portfolioboss.sync..", "portfolioboss.recommendations..",
-            "portfolioboss.recommendationlists..", "portfolioboss.analysis..", "portfolioboss.alerts..",
-            "portfolioboss.tax.."};
+            "portfolioboss.recommendationlists..", "portfolioboss.followedstocks..", "portfolioboss.analysis..",
+            "portfolioboss.alerts..", "portfolioboss.tax.."};
     private static final String[] SOURCE_PACKAGES = {"portfolioboss.ib..", "portfolioboss.sources..",
             "portfolioboss.ai..", "portfolioboss.exchangerates..", "portfolioboss.flex.."};
 

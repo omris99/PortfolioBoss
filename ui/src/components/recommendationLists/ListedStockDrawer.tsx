@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { ListedStockAnalysisState } from '../../hooks/useListedStockAnalysis';
 import { EMPTY_VALUE, formatDate, formatMoney, formatSignedPercentOneDecimal } from '../../lib/format';
 import { TAG_CLASS } from '../../lib/styles';
 import type { EstimatedAnalysisCost, Holding } from '../../types/portfolio';
-import type { ListedStock } from '../../types/recommendationLists';
+import type { FollowedStock, ListedStock } from '../../types/recommendationLists';
 import { AnalysisPanel, SubHeading } from '../AnalysisPanel';
 import { CompanyPanel } from '../companyInfo/CompanyPanel';
 import { RiskSignsLine } from '../companyInfo/RiskSigns';
@@ -42,7 +42,7 @@ const NOT_ANALYZED_TEXT =
   'doesn’t change the recommendation.';
 
 /** A list's tag in the header: on the pale yellow, with its place, where the stock is recommended. */
-function ListTag({ stockInAList }: { stockInAList: StockInAList }) {
+export function ListTag({ stockInAList }: { stockInAList: StockInAList }) {
   const title = LIST_WORDS[stockInAList.list.recommendationList].title;
   const place = stockInAList.stock.placeAmongTheRecommendations;
   if (place === null) return <span className={TAG_CLASS}>{title}</span>;
@@ -58,8 +58,27 @@ function priceOf(stock: ListedStock): number | null {
   return stock.momentum?.lastClose ?? stock.figures.price;
 }
 
+/** A followed stock the latest download has in no list (session 5): in place of a list's tag. */
+export function NoLongerInTheListsTag() {
+  return <span className={TAG_CLASS}>No longer in the lists</span>;
+}
+
+/** The tags beside the symbol: each list's, or that it left them, and who holds it. */
+export function ListedStockTags({ stock, stockInEachList }: { stock: ListedStock; stockInEachList: StockInAList[] }) {
+  const heldBy = heldByText(stock, useInvestors());
+  return (
+    <>
+      {stockInEachList.length === 0 && <NoLongerInTheListsTag />}
+      {stockInEachList.map((stockInAList) => (
+        <ListTag key={stockInAList.list.recommendationList} stockInAList={stockInAList} />
+      ))}
+      {heldBy !== '' && <span className={TAG_CLASS}>In the portfolio: {heldBy}</span>}
+    </>
+  );
+}
+
 /** The five figures under the title: the price, the analysts' target, the market cap, the momentum, the year. */
-function ListedStockKeyFigures({ stock }: { stock: ListedStock }) {
+export function ListedStockKeyFigures({ stock }: { stock: ListedStock }) {
   const momentum = stock.momentum;
   return (
     <KeyFigures>
@@ -144,19 +163,29 @@ function stockToBuyOf(stock: ListedStock): StockToBuy | null {
   };
 }
 
-/** The drawer's name, what a screen reader announces when it opens: "BRNK, Slow growth and Value". */
-export function listedStockDrawerLabelOf(stockInEachList: StockInAList[]): string {
-  const symbol = stockInEachList[0].stock.figures.symbol;
+/**
+ * The drawer's name, what a screen reader announces when it opens: "BRNK, Slow growth and Value"; "STRX, no longer in
+ * the lists" for a followed stock that left them.
+ */
+export function listedStockDrawerLabelOf(symbol: string, stockInEachList: StockInAList[]): string {
+  if (stockInEachList.length === 0) return `${symbol}, no longer in the lists`;
   return `${symbol}, ${listNamesText(stockInEachList.map(({ list }) => list.recommendationList))}`;
 }
 
 /**
  * A listed stock's drawer (/recommendations/:symbol, session 3ג, the drawing of 30.11.2026) — the frame of a holding's.
  * One drawer for a stock, whatever number of lists it is in: `stockInEachList` holds it as each list has it, in the
- * page's order. ‹ › step through the page's stocks; its Analyze runs through the page, so the row's and this one agree.
+ * page's order — empty for a followed stock that left the lists (session 5), whose `stock` is built from its own
+ * figures. ‹ › step through the page's stocks; its Analyze runs through the page, so the row's and this one agree.
+ *
+ * @param followedStock the stock's star, when it is followed: Summary says since when
+ * @param star          the star before the symbol
  */
 export function ListedStockDrawer({
+  stock,
   stockInEachList,
+  followedStock,
+  star,
   navigation,
   estimate,
   analysisState,
@@ -164,7 +193,10 @@ export function ListedStockDrawer({
   weightsTabs,
   openHoldings,
 }: {
+  stock: ListedStock;
   stockInEachList: StockInAList[];
+  followedStock: FollowedStock | null;
+  star: ReactNode;
   navigation: DrawerNavigation;
   estimate: EstimatedAnalysisCost | null;
   analysisState: ListedStockAnalysisState;
@@ -172,10 +204,7 @@ export function ListedStockDrawer({
   weightsTabs: InvestmentsAndCash[];
   openHoldings: Holding[];
 }) {
-  const investors = useInvestors();
   const [activeTab, setActiveTab] = useState<ListedStockTab>('summary');
-  const stock = stockInEachList[0].stock;
-  const heldBy = heldByText(stock, investors);
   const stockToBuy = stockToBuyOf(stock);
   const sublineParts = [stock.figures.companyName, stock.figures.sector, stock.figures.industry].filter(
     (part) => part !== null,
@@ -184,7 +213,7 @@ export function ListedStockDrawer({
   const renderTab = () => {
     switch (activeTab) {
       case 'summary':
-        return <ListedStockSummary stockInEachList={stockInEachList} />;
+        return <ListedStockSummary stock={stock} stockInEachList={stockInEachList} followedStock={followedStock} />;
       case 'momentum':
         return <MomentumPanel momentum={stock.momentum} />;
       case 'analysis':
@@ -219,15 +248,9 @@ export function ListedStockDrawer({
   };
   return (
     <DrawerFrame
+      dot={star}
       title={stock.figures.symbol}
-      tags={
-        <>
-          {stockInEachList.map((stockInAList) => (
-            <ListTag key={stockInAList.list.recommendationList} stockInAList={stockInAList} />
-          ))}
-          {heldBy !== '' && <span className={TAG_CLASS}>In the portfolio: {heldBy}</span>}
-        </>
-      }
+      tags={<ListedStockTags stock={stock} stockInEachList={stockInEachList} />}
       subline={sublineParts.length === 0 ? EMPTY_VALUE : sublineParts.join(' · ')}
       figures={<ListedStockKeyFigures stock={stock} />}
       warning={

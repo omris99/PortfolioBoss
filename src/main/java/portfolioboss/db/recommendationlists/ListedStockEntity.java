@@ -15,6 +15,8 @@ import org.hibernate.type.SqlTypes;
 import portfolioboss.model.recommendations.RecommendationList;
 import portfolioboss.model.recommendations.ScreenedStock;
 
+import java.time.Instant;
+
 /**
  * One row of the {@code listed_stock} table: a stock of one of the lists of a download (RECOMMENDATIONS_FINVIZ_TODO.md,
  * session 2). Written with its {@link StockListsDownloadEntity}; afterwards only its IB contract is filled in, once TWS
@@ -69,6 +71,11 @@ public class ListedStockEntity {
 
     public Long id() {
         return id;
+    }
+
+    /** When the download it belongs to came: the time of its figures. Read inside the caller's transaction. */
+    public Instant downloadedAt() {
+        return download.downloadedAt();
     }
 
     public RecommendationList recommendationList() {

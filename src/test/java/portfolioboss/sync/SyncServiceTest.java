@@ -14,6 +14,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
+import portfolioboss.db.followedstocks.FollowedStockEntity;
+import portfolioboss.db.followedstocks.FollowedStockRepository;
 import portfolioboss.db.recommendationlists.ListedStockEntity;
 import portfolioboss.db.recommendationlists.ListedStockRepository;
 import portfolioboss.db.recommendationlists.StockListsDownloadEntity;
@@ -21,6 +23,7 @@ import portfolioboss.db.recommendationlists.StockListsDownloadRepository;
 import portfolioboss.exceptions.FinvizUnavailableException;
 import portfolioboss.exceptions.TwsBusyException;
 import portfolioboss.exceptions.TwsUnavailableException;
+import portfolioboss.followedstocks.FollowedStocksSyncService;
 import portfolioboss.ib.Holding;
 import portfolioboss.ib.PortfolioSnapshot;
 import portfolioboss.ib.TwsReader;
@@ -75,7 +78,7 @@ import static org.mockito.Mockito.verify;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
 @Import({SyncService.class, PortfolioSyncService.class, FinvizCompanyFigures.class, FinnhubCompanyFigures.class,
-        NextEarningsDateFromFinnhub.class, RecommendationListsDownloadService.class,
+        NextEarningsDateFromFinnhub.class, RecommendationListsDownloadService.class, FollowedStocksSyncService.class,
         SyncServiceTest.ContractsWhenTheSyncIsAnnounced.class})
 @RecordApplicationEvents
 class SyncServiceTest {
@@ -120,6 +123,9 @@ class SyncServiceTest {
 
     @Autowired
     private StockListsDownloadRepository stockListsDownloadRepository;
+
+    @Autowired
+    private FollowedStockRepository followedStockRepository;
 
     @MockitoBean
     private FinnhubClient finnhubClient;
@@ -181,7 +187,7 @@ class SyncServiceTest {
 
     @Test
     void syncNowStoresTheHoldingsWithFinnhubsAnswerAndSaysWhen() throws InterruptedException {
-        given(twsReader.readPortfolioUnlessBusy(any(), any())).willReturn(readingOfTwoHoldings());
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any())).willReturn(readingOfTwoHoldings());
         given(finnhubClient.hasApiKey()).willReturn(true);
         given(finnhubClient.stockOrNullOnFailure(eq("ABCD"), any())).willReturn(FINNHUB_DATA_OF_DOLLAR_HOLDING);
 
@@ -196,7 +202,7 @@ class SyncServiceTest {
     /** MY_HOLDINGS_TODO.md, decision 10: only a holding in dollars has a symbol Finnhub knows by the same name. */
     @Test
     void asksFinnhubOnlyAboutTheHoldingsInDollars() throws InterruptedException {
-        given(twsReader.readPortfolioUnlessBusy(any(), any())).willReturn(readingOfTwoHoldings());
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any())).willReturn(readingOfTwoHoldings());
         given(finnhubClient.hasApiKey()).willReturn(true);
 
         syncService.syncNow();
@@ -213,7 +219,7 @@ class SyncServiceTest {
      */
     @Test
     void withFinvizsTokenFinvizGivesTheFiguresAndFinnhubOnlyTheNextReport() throws InterruptedException {
-        given(twsReader.readPortfolioUnlessBusy(any(), any())).willReturn(readingOfTwoHoldings());
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any())).willReturn(readingOfTwoHoldings());
         given(finvizClient.hasToken()).willReturn(true);
         given(finvizClient.screenAsCsv(eq(""), isNull(), eq(List.of("ABCD")))).willReturn(FINVIZ_SCREEN_OF_ABCD);
         given(finnhubClient.hasApiKey()).willReturn(true);
@@ -232,7 +238,7 @@ class SyncServiceTest {
 
     @Test
     void withoutFinnhubsKeyStoresTheHoldingsAndAsksFinnhubNothing() throws InterruptedException {
-        given(twsReader.readPortfolioUnlessBusy(any(), any())).willReturn(readingOfTwoHoldings());
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any())).willReturn(readingOfTwoHoldings());
         given(finnhubClient.hasApiKey()).willReturn(false);
 
         syncService.syncNow();
@@ -248,7 +254,7 @@ class SyncServiceTest {
     void theListsAreDownloadedBeforeTwsIsReadAndTheirStocksFoundOnTheSameConnection() throws InterruptedException {
         given(finvizScreens.isConnected()).willReturn(true);
         given(finvizScreens.stocksOf(eq(FinvizScreen.FAST_GROWTH), any())).willReturn(List.of(finvizStockOf("VELQ")));
-        given(twsReader.readPortfolioUnlessBusy(any(), any()))
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any()))
                 .willReturn(readingOfTwoHoldingsFinding(Map.of("VELQ", 7001)));
 
         syncService.syncNow();
@@ -256,7 +262,7 @@ class SyncServiceTest {
 
         InOrder inOrder = inOrder(finvizScreens, twsReader);
         inOrder.verify(finvizScreens).stocksOf(eq(FinvizScreen.FAST_GROWTH), any());
-        inOrder.verify(twsReader).readPortfolioUnlessBusy(eq(List.of("VELQ")), eq(List.of()));
+        inOrder.verify(twsReader).readPortfolioUnlessBusy(eq(List.of("VELQ")), eq(List.of()), eq(List.of()));
         assertThat(jdbc.queryForObject("select con_id from listed_stock where symbol = 'VELQ'", Integer.class))
                 .isEqualTo(7001);
         assertThat(jdbc.queryForObject("select extract(epoch from closes_read_at)::bigint from stock_lists_download",
@@ -269,12 +275,12 @@ class SyncServiceTest {
         stockListsDownloadRepository.save(new StockListsDownloadEntity("Finviz", SYNCED_AT.minusSeconds(86_400),
                 Map.of(RecommendationList.VALUE, List.of(screenedStockOf("MRWS"))), Map.of(),
                 Map.of(RecommendationList.VALUE, 1), Map.of("MRWS", 7002)));
-        given(twsReader.readPortfolioUnlessBusy(any(), any())).willReturn(readingOfTwoHoldings());
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any())).willReturn(readingOfTwoHoldings());
 
         syncService.syncNow();
 
-        verify(finvizScreens, never()).stocksOf(any(), any());
-        verify(twsReader).readPortfolioUnlessBusy(eq(List.of()), eq(List.of(7002)));
+        verify(finvizScreens, never()).stocksOf(any(FinvizScreen.class), any());
+        verify(twsReader).readPortfolioUnlessBusy(eq(List.of()), eq(List.of(7002)), eq(List.of()));
     }
 
     /**
@@ -289,24 +295,54 @@ class SyncServiceTest {
                 Map.of(RecommendationList.VALUE, 2), Map.of("MRWS", 7002));
         download.markClosesRead(closesReadJustNow);
         stockListsDownloadRepository.save(download);
-        given(twsReader.readPortfolioUnlessBusy(any(), any()))
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any()))
                 .willReturn(readingOfTwoHoldingsFinding(Map.of("NONE", 7003)));
 
         syncService.syncNow();
         entityManager.flush();
 
-        verify(twsReader).readPortfolioUnlessBusy(eq(List.of("NONE")), eq(List.of()));
+        verify(twsReader).readPortfolioUnlessBusy(eq(List.of("NONE")), eq(List.of()), eq(List.of()));
         assertThat(jdbc.queryForObject("select con_id from listed_stock where symbol = 'NONE'", Integer.class))
                 .isEqualTo(7003);
         assertThat(jdbc.queryForObject("select extract(epoch from closes_read_at)::bigint from stock_lists_download",
                 Long.class)).isEqualTo(closesReadJustNow.getEpochSecond());
     }
 
+    // ── the followed stocks (RECOMMENDATIONS_FINVIZ_TODO.md, session 5) ─────────────────────────────────
+
+    /**
+     * On every sync, like a holding — the lists' closes read already this evening: STRX's closes and Dow Jones targets,
+     * and QQQZ's contract, which TWS finds and the sync stores.
+     */
+    @Test
+    void theFollowedStocksAreReadOnEverySync() throws InterruptedException {
+        Instant closesReadJustNow = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        StockListsDownloadEntity download = new StockListsDownloadEntity("Finviz", closesReadJustNow,
+                Map.of(RecommendationList.VALUE, List.of(screenedStockOf("MRWS"))), Map.of(),
+                Map.of(RecommendationList.VALUE, 1), Map.of("MRWS", 7002));
+        download.markClosesRead(closesReadJustNow);
+        stockListsDownloadRepository.save(download);
+        followedStockRepository.save(new FollowedStockEntity("STRX", 7004, screenedStockOf("STRX"), closesReadJustNow,
+                82.15, closesReadJustNow));
+        followedStockRepository.save(new FollowedStockEntity("QQQZ", null, screenedStockOf("QQQZ"), closesReadJustNow,
+                82.15, closesReadJustNow));
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any()))
+                .willReturn(readingOfTwoHoldingsFinding(Map.of("QQQZ", 7005)));
+
+        syncService.syncNow();
+        entityManager.flush();
+
+        verify(twsReader).readPortfolioUnlessBusy(eq(List.of("QQQZ")), eq(List.of(7004)), eq(List.of(7004)));
+        assertThat(jdbc.queryForObject("select con_id from followed_stock where symbol = 'QQQZ'", Integer.class))
+                .isEqualTo(7005);
+    }
+
     @Test
     void aFinvizThatFailsDoesNotFailTheSync() throws InterruptedException {
         given(finvizScreens.isConnected()).willReturn(true);
-        given(finvizScreens.stocksOf(any(), any())).willThrow(new FinvizUnavailableException("Finviz answered HTTP 500"));
-        given(twsReader.readPortfolioUnlessBusy(any(), any())).willReturn(readingOfTwoHoldings());
+        given(finvizScreens.stocksOf(any(FinvizScreen.class), any()))
+                .willThrow(new FinvizUnavailableException("Finviz answered HTTP 500"));
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any())).willReturn(readingOfTwoHoldings());
 
         syncService.syncNow();
 
@@ -319,7 +355,7 @@ class SyncServiceTest {
     void aStartupThatCouldntReadTwsLeavesTheListsClosesToRead() throws InterruptedException {
         given(finvizScreens.isConnected()).willReturn(true);
         given(finvizScreens.stocksOf(eq(FinvizScreen.FAST_GROWTH), any())).willReturn(List.of(finvizStockOf("VELQ")));
-        given(twsReader.readPortfolio(any(), any())).willReturn(null);
+        given(twsReader.readPortfolio(any(), any(), any())).willReturn(null);
 
         syncService.syncAtStartup();
         entityManager.flush();
@@ -331,8 +367,8 @@ class SyncServiceTest {
     /** Once stored, the sync says so — the startup's and Sync now's alike —; whoever checks the alerts listens. */
     @Test
     void aStoredSyncIsAnnouncedOnce() throws InterruptedException {
-        given(twsReader.readPortfolioUnlessBusy(any(), any())).willReturn(readingOfTwoHoldings());
-        given(twsReader.readPortfolio(any(), any())).willReturn(readingOfTwoHoldings());
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any())).willReturn(readingOfTwoHoldings());
+        given(twsReader.readPortfolio(any(), any(), any())).willReturn(readingOfTwoHoldings());
 
         syncService.syncNow();
         syncService.syncAtStartup();
@@ -348,7 +384,7 @@ class SyncServiceTest {
     void syncNowIsAnnouncedOnceTheListsStocksHaveTheirContracts() throws InterruptedException {
         given(finvizScreens.isConnected()).willReturn(true);
         given(finvizScreens.stocksOf(eq(FinvizScreen.FAST_GROWTH), any())).willReturn(List.of(finvizStockOf("VELQ")));
-        given(twsReader.readPortfolioUnlessBusy(any(), any()))
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any()))
                 .willReturn(readingOfTwoHoldingsFinding(Map.of("VELQ", 7001)));
 
         syncService.syncNow();
@@ -360,7 +396,7 @@ class SyncServiceTest {
     void theStartupsSyncIsAnnouncedOnceTheListsStocksHaveTheirContracts() throws InterruptedException {
         given(finvizScreens.isConnected()).willReturn(true);
         given(finvizScreens.stocksOf(eq(FinvizScreen.FAST_GROWTH), any())).willReturn(List.of(finvizStockOf("VELQ")));
-        given(twsReader.readPortfolio(any(), any()))
+        given(twsReader.readPortfolio(any(), any(), any()))
                 .willReturn(readingOfTwoHoldingsFinding(Map.of("VELQ", 7001)));
 
         syncService.syncAtStartup();
@@ -371,8 +407,8 @@ class SyncServiceTest {
     /** The startup's sync and Sync now alike download the Flex reports not stored yet, up to the sync's day. */
     @Test
     void aStoredSyncDownloadsTheMissingFlexReportsUpToItsDay() throws InterruptedException {
-        given(twsReader.readPortfolioUnlessBusy(any(), any())).willReturn(readingOfTwoHoldings());
-        given(twsReader.readPortfolio(any(), any())).willReturn(readingOfTwoHoldings());
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any())).willReturn(readingOfTwoHoldings());
+        given(twsReader.readPortfolio(any(), any(), any())).willReturn(readingOfTwoHoldings());
 
         syncService.syncNow();
         syncService.syncAtStartup();
@@ -384,8 +420,8 @@ class SyncServiceTest {
     /** CAPITAL_GAINS_TAX_TODO.md, session 1.4: the reports are downloaded only by a sync that reached TWS. */
     @Test
     void aSyncThatReadNothingDownloadsNoFlexReport() throws InterruptedException {
-        given(twsReader.readPortfolio(any(), any())).willReturn(null);
-        given(twsReader.readPortfolioUnlessBusy(any(), any())).willThrow(new TwsUnavailableException(
+        given(twsReader.readPortfolio(any(), any(), any())).willReturn(null);
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any())).willThrow(new TwsUnavailableException(
                 "TWS is not reachable: open TWS and log in, then try again.", "Connection refused"));
 
         syncService.syncAtStartup();
@@ -400,8 +436,8 @@ class SyncServiceTest {
      */
     @Test
     void aStoredSyncDownloadsTheMissingDollarRatesAfterTheFlexReports() throws InterruptedException {
-        given(twsReader.readPortfolioUnlessBusy(any(), any())).willReturn(readingOfTwoHoldings());
-        given(twsReader.readPortfolio(any(), any())).willReturn(readingOfTwoHoldings());
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any())).willReturn(readingOfTwoHoldings());
+        given(twsReader.readPortfolio(any(), any(), any())).willReturn(readingOfTwoHoldings());
         LocalDate syncDate = LocalDate.ofInstant(SYNCED_AT, ZoneId.systemDefault());
 
         syncService.syncNow();
@@ -419,8 +455,8 @@ class SyncServiceTest {
     /** Like the Flex reports (session 1.4): the rates are downloaded only by a sync that reached TWS. */
     @Test
     void aSyncThatReadNothingDownloadsNoRate() throws InterruptedException {
-        given(twsReader.readPortfolio(any(), any())).willReturn(null);
-        given(twsReader.readPortfolioUnlessBusy(any(), any())).willThrow(new TwsUnavailableException(
+        given(twsReader.readPortfolio(any(), any(), any())).willReturn(null);
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any())).willThrow(new TwsUnavailableException(
                 "TWS is not reachable: open TWS and log in, then try again.", "Connection refused"));
 
         syncService.syncAtStartup();
@@ -432,8 +468,8 @@ class SyncServiceTest {
     /** CAPITAL_GAINS_TAX_TODO.md, session 3.6: the tax is printed after the rates it converts with. */
     @Test
     void aStoredSyncPrintsTheCapitalGainsTaxAfterTheRates() throws InterruptedException {
-        given(twsReader.readPortfolioUnlessBusy(any(), any())).willReturn(readingOfTwoHoldings());
-        given(twsReader.readPortfolio(any(), any())).willReturn(readingOfTwoHoldings());
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any())).willReturn(readingOfTwoHoldings());
+        given(twsReader.readPortfolio(any(), any(), any())).willReturn(readingOfTwoHoldings());
 
         syncService.syncNow();
         syncService.syncAtStartup();
@@ -451,8 +487,8 @@ class SyncServiceTest {
      */
     @Test
     void aStoredSyncStoresTheNewSplitsAfterTheFlexReportsAndBeforeTheTax() throws InterruptedException {
-        given(twsReader.readPortfolioUnlessBusy(any(), any())).willReturn(readingOfTwoHoldings());
-        given(twsReader.readPortfolio(any(), any())).willReturn(readingOfTwoHoldings());
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any())).willReturn(readingOfTwoHoldings());
+        given(twsReader.readPortfolio(any(), any(), any())).willReturn(readingOfTwoHoldings());
 
         syncService.syncNow();
         syncService.syncAtStartup();
@@ -469,7 +505,7 @@ class SyncServiceTest {
     /** It reads only what is stored: the first run after V20 stores the splits already in the reports, TWS off or not. */
     @Test
     void aStartupThatCouldntReadTwsStillStoresTheNewSplits() throws InterruptedException {
-        given(twsReader.readPortfolio(any(), any())).willReturn(null);
+        given(twsReader.readPortfolio(any(), any(), any())).willReturn(null);
 
         syncService.syncAtStartup();
 
@@ -478,7 +514,7 @@ class SyncServiceTest {
 
     @Test
     void splitsThatCantBeStoredDoNotFailTheSync() throws InterruptedException {
-        given(twsReader.readPortfolioUnlessBusy(any(), any())).willReturn(readingOfTwoHoldings());
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any())).willReturn(readingOfTwoHoldings());
         willThrow(new IllegalStateException("a made-up failure")).given(stockSplitDetectionService).storeNewSplits();
 
         PortfolioSnapshot synced = syncService.syncNow();
@@ -490,7 +526,7 @@ class SyncServiceTest {
     /** Like the alerts: the sync is already stored, and a tax that can't be computed is only printed. */
     @Test
     void aTaxThatCantBeComputedDoesNotFailTheSync() throws InterruptedException {
-        given(twsReader.readPortfolioUnlessBusy(any(), any())).willReturn(readingOfTwoHoldings());
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any())).willReturn(readingOfTwoHoldings());
         willThrow(new IllegalStateException("a made-up failure")).given(capitalGainsTaxService).printCapitalGainsTax();
 
         PortfolioSnapshot synced = syncService.syncNow();
@@ -501,7 +537,7 @@ class SyncServiceTest {
 
     @Test
     void aSyncThatReadNothingPrintsNoTax() throws InterruptedException {
-        given(twsReader.readPortfolio(any(), any())).willReturn(null);
+        given(twsReader.readPortfolio(any(), any(), any())).willReturn(null);
 
         syncService.syncAtStartup();
 
@@ -510,8 +546,8 @@ class SyncServiceTest {
 
     @Test
     void aSyncThatReadNothingIsNotAnnounced() throws InterruptedException {
-        given(twsReader.readPortfolio(any(), any())).willReturn(null);
-        given(twsReader.readPortfolioUnlessBusy(any(), any())).willThrow(new TwsUnavailableException(
+        given(twsReader.readPortfolio(any(), any(), any())).willReturn(null);
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any())).willThrow(new TwsUnavailableException(
                 "TWS is not reachable: open TWS and log in, then try again.", "Connection refused"));
 
         syncService.syncAtStartup();
@@ -523,7 +559,7 @@ class SyncServiceTest {
     /** The 409 comes from {@code ApiErrorHandler} ({@code SyncControllerTest}). */
     @Test
     void syncNowStoresNothingWhileAnotherReadingRuns() throws InterruptedException {
-        given(twsReader.readPortfolioUnlessBusy(any(), any())).willThrow(new TwsBusyException(
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any())).willThrow(new TwsBusyException(
                 "TWS is already being read — by a sync or the startup: try again in a moment."));
 
         assertThatThrownBy(() -> syncService.syncNow()).isInstanceOf(TwsBusyException.class);
@@ -534,7 +570,7 @@ class SyncServiceTest {
     /** The 503 comes from {@code ApiErrorHandler} ({@code SyncControllerTest}). */
     @Test
     void syncNowStoresNothingWhenTwsCantBeRead() throws InterruptedException {
-        given(twsReader.readPortfolioUnlessBusy(any(), any())).willThrow(new TwsUnavailableException(
+        given(twsReader.readPortfolioUnlessBusy(any(), any(), any())).willThrow(new TwsUnavailableException(
                 "TWS is not reachable: open TWS and log in, then try again.",
                 "Timed out after 15s waiting for portfolio data. Is TWS running and logged in on port 7496?"));
 
@@ -545,7 +581,7 @@ class SyncServiceTest {
 
     @Test
     void syncAtStartupStoresWhatTwsSent() throws InterruptedException {
-        given(twsReader.readPortfolio(any(), any())).willReturn(readingOfTwoHoldings());
+        given(twsReader.readPortfolio(any(), any(), any())).willReturn(readingOfTwoHoldings());
 
         syncService.syncAtStartup();
 
@@ -555,7 +591,7 @@ class SyncServiceTest {
     /** TWS off is not an error at startup: the app comes up and serves the last sync. */
     @Test
     void syncAtStartupStoresNothingAndGoesOnWhenTwsCantBeRead() throws InterruptedException {
-        given(twsReader.readPortfolio(any(), any())).willReturn(null);
+        given(twsReader.readPortfolio(any(), any(), any())).willReturn(null);
 
         syncService.syncAtStartup();
 

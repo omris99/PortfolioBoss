@@ -111,17 +111,23 @@ export function Modal({
  * Asks before deleting: `title` is the question ("Delete this trade?"), `item` the thing itself in one line, `children`
  * what follows from it ("This can't be undone." when omitted). `onConfirm` deletes and reloads; the dialog closes when
  * it succeeds and shows the API's reason when it is refused — for example a manual position's last sell.
+ * `confirmLabel` and `confirmingLabel` name the button when it removes something other than a record of the user's —
+ * "Stop following" a stock's star.
  */
 export function ConfirmDialog({
   title,
   item,
   children,
+  confirmLabel = 'Delete',
+  confirmingLabel = 'Deleting…',
   onConfirm,
   onClose,
 }: {
   title: string;
   item: ReactNode;
   children?: ReactNode;
+  confirmLabel?: string;
+  confirmingLabel?: string;
   onConfirm: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -134,7 +140,7 @@ export function ConfirmDialog({
       ) : (
         <Trash2 size={16} />
       )}
-      {isSaving ? 'Deleting…' : 'Delete'}
+      {isSaving ? confirmingLabel : confirmLabel}
     </button>
   );
 

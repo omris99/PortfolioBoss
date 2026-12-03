@@ -4,7 +4,7 @@ package portfolioboss.model.alerts;
 import java.math.BigDecimal;
 
 /**
- * The nine kinds of alert (MY_HOLDINGS_TODO.md, decisions 6 and 16), each with the number it is checked against by
+ * The ten kinds of alert (MY_HOLDINGS_TODO.md, decisions 6 and 16), each with the number it is checked against by
  * default — the settings drawer can change it ({@code AlertSettings}). Stored as its name in {@code alert.alert_type} and
  * {@code alert_setting.alert_type}, and the names reach the JSON as they are ({@code ui/src/types/alerts.ts} mirrors
  * them), so they must stay stable.
@@ -30,7 +30,12 @@ public enum AlertType {
      * A stock among one of the Recommendations lists' recommendations of the latest download (ז; since
      * RECOMMENDATIONS_FINVIZ_TODO.md's session 3ב, in place of the scan's short list).
      */
-    BECAME_A_RECOMMENDATION;
+    BECAME_A_RECOMMENDATION,
+    /**
+     * A followed stock's price is this many percent below its price when its star was pressed, or more
+     * (RECOMMENDATIONS_FINVIZ_TODO.md, session 5).
+     */
+    DOWN_SINCE_THE_STAR(15, ThresholdUnit.PERCENT);
 
     private final BigDecimal defaultThreshold;
     private final ThresholdUnit thresholdUnit;

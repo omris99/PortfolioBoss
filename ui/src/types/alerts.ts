@@ -3,7 +3,7 @@
  * the two agree, so a key is renamed only together with them.
  */
 
-/** The nine kinds of alert, as `alerts.AlertType` names them. */
+/** The ten kinds of alert, as `alerts.AlertType` names them. */
 export type AlertType =
   | 'MOMENTUM_TURNED_WEAK'
   | 'CLOSED_BELOW_SMA50'
@@ -13,7 +13,8 @@ export type AlertType =
   | 'FAR_BELOW_AVERAGE_COST'
   | 'ABOVE_WEIGHT_LIMIT'
   | 'TRADES_DONT_MATCH_IB'
-  | 'BECAME_A_RECOMMENDATION';
+  | 'BECAME_A_RECOMMENDATION'
+  | 'DOWN_SINCE_THE_STAR';
 
 /**
  * The bell's two groups, as `model.alerts.AlertGroup` names them; which one an alert is in is the server's

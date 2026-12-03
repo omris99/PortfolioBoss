@@ -1,7 +1,12 @@
 import type { ReactNode } from 'react';
 import { Check, X } from 'lucide-react';
-import { EMPTY_VALUE } from '../../lib/format';
-import type { ListedStock, RecommendationListWithItsStocks, RuleInWords } from '../../types/recommendationLists';
+import { EMPTY_VALUE, formatDayOf } from '../../lib/format';
+import type {
+  FollowedStock,
+  ListedStock,
+  RecommendationListWithItsStocks,
+  RuleInWords,
+} from '../../types/recommendationLists';
 import { useInvestors } from '../InvestorsContext';
 import { heldByText, LIST_WORDS, ordinalText } from './listTexts';
 import { METRIC_WORDS, metricsText, metricText, metricValueOf } from './metricTexts';
@@ -11,6 +16,13 @@ import { MovesWithYourHoldings } from './MovesWithYourHoldings';
 export interface StockInAList {
   list: RecommendationListWithItsStocks;
   stock: ListedStock;
+}
+
+/** The stock of `symbol` as each list it is in has it, in the page's order; empty when no list has it. */
+export function stockInEachListOf(lists: RecommendationListWithItsStocks[], symbol: string): StockInAList[] {
+  return lists.flatMap((list) =>
+    list.stocks.filter((stock) => stock.figures.symbol === symbol).map((stock) => ({ list, stock })),
+  );
 }
 
 function SummarySection({ title, children }: { title: string; children: ReactNode }) {
@@ -153,14 +165,34 @@ function TheStock({ stock }: { stock: ListedStock }) {
   );
 }
 
+/** A followed stock the latest download has in no list (session 5): there is no list's part to show. */
+function NotInTheLists({ followedStock }: { followedStock: FollowedStock | null }) {
+  return (
+    <SummarySection title="The lists">
+      <p>
+        Not in the latest download’s lists.
+        {followedStock !== null && ` You follow it since ${formatDayOf(new Date(followedStock.followedAt))}.`}
+      </p>
+    </SummarySection>
+  );
+}
+
 /**
  * A listed stock's Summary (session 3ג, the drawing of 30.11.2026): a part for each list it is in — a stock in two lists
- * has one drawer —, then the stock and the holdings it moves with.
+ * has one drawer —, or, for a followed stock that left them, that it did; then the stock and the holdings it moves with.
  */
-export function ListedStockSummary({ stockInEachList }: { stockInEachList: StockInAList[] }) {
-  const stock = stockInEachList[0].stock;
+export function ListedStockSummary({
+  stock,
+  stockInEachList,
+  followedStock,
+}: {
+  stock: ListedStock;
+  stockInEachList: StockInAList[];
+  followedStock: FollowedStock | null;
+}) {
   return (
     <>
+      {stockInEachList.length === 0 && <NotInTheLists followedStock={followedStock} />}
       {stockInEachList.map((stockInAList) => (
         <ListSection key={stockInAList.list.recommendationList} stockInAList={stockInAList} />
       ))}

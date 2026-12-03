@@ -7,6 +7,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import portfolioboss.api.marketdata.response.CompanyInfoResponse;
 import portfolioboss.api.recommendations.response.CorrelationResponse;
+import portfolioboss.api.recommendations.response.FollowedStockResponse;
 import portfolioboss.api.recommendations.response.ListedStockResponse;
 import portfolioboss.api.recommendations.response.RecommendationListResponse;
 import portfolioboss.api.recommendations.response.RecommendationListsResponse;
@@ -41,6 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class RecommendationListsControllerTest {
 
     private static final Instant DOWNLOADED_AT = Instant.parse("2026-11-29T21:10:00Z");
+    private static final Instant STARRED_AT = Instant.parse("2026-11-30T21:05:00Z");
 
     @Autowired
     private MockMvc mockMvc;
@@ -52,13 +54,14 @@ class RecommendationListsControllerTest {
     @Test
     void beforeTheFirstDownloadAnswersWithNoList() throws Exception {
         given(recommendationListsReadService.currentLists())
-                .willReturn(new RecommendationListsResponse(false, null, List.of(), 3));
+                .willReturn(new RecommendationListsResponse(false, null, List.of(), 3, List.of()));
 
         mockMvc.perform(get("/api/recommendation-lists"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.finvizConnected").value(false))
                 .andExpect(jsonPath("$.downloadedAt").value(nullValue()))
-                .andExpect(jsonPath("$.lists").value(empty()));
+                .andExpect(jsonPath("$.lists").value(empty()))
+                .andExpect(jsonPath("$.followedStocks").value(empty()));
     }
 
     @Test
@@ -68,7 +71,8 @@ class RecommendationListsControllerTest {
                 List.of(new RuleInWords("Gross margin over 50%", List.of("grossMarginPercent"))),
                 "Sorted by sales growth over the past 5 years, highest first.", "salesGrowthPast5YearsPercent", true,
                 List.of(new RuleInWords("Gross margin 70% or more", List.of("grossMarginPercent"))),
-                List.of(velq()))), 3));
+                List.of(velq()))), 3,
+                List.of(new FollowedStockResponse(5, "VELQ", STARRED_AT, 92.4, 8.2, true, DOWNLOADED_AT, velq()))));
 
         mockMvc.perform(get("/api/recommendation-lists"))
                 .andExpect(status().isOk())
@@ -102,7 +106,15 @@ class RecommendationListsControllerTest {
                 .andExpect(jsonPath("$.lists[0].stocks[0].companyInfo.answeredBy").value("Finviz"))
                 .andExpect(jsonPath("$.lists[0].stocks[0].companyInfo.nextEarningsDate.date").value("2026-12-08"))
                 .andExpect(jsonPath("$.lists[0].stocks[0].correlations[0].symbol").value("AAPL"))
-                .andExpect(jsonPath("$.lists[0].stocks[0].analysis").value(nullValue()));
+                .andExpect(jsonPath("$.lists[0].stocks[0].analysis").value(nullValue()))
+                .andExpect(jsonPath("$.followedStocks[0].followedStockId").value(5))
+                .andExpect(jsonPath("$.followedStocks[0].symbol").value("VELQ"))
+                .andExpect(jsonPath("$.followedStocks[0].followedAt").value("2026-11-30T21:05:00Z"))
+                .andExpect(jsonPath("$.followedStocks[0].priceAtTheStar").value(92.4))
+                .andExpect(jsonPath("$.followedStocks[0].changeSinceTheStarPercent").value(8.2))
+                .andExpect(jsonPath("$.followedStocks[0].inTheLists").value(true))
+                .andExpect(jsonPath("$.followedStocks[0].figuresDownloadedAt").value("2026-11-29T21:10:00Z"))
+                .andExpect(jsonPath("$.followedStocks[0].stock.listedStockId").value(17));
     }
 
     @Test

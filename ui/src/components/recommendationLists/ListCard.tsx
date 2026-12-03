@@ -19,6 +19,8 @@ const HEADER_CELL_CLASS =
 const CELL_CLASS =
   'h-[60px] whitespace-nowrap border-b px-2 py-2 align-top first:pl-5 last:pr-5 [tr:last-child_&]:border-b-0';
 const ANALYZE_COLUMN_WIDTH_CLASS = 'w-[52px]';
+/** The star's cell: the card's 20px edge and the 28px button (session 5). */
+const STAR_COLUMN_WIDTH_CLASS = 'w-[48px]';
 
 function alignmentClassOf(column: ListColumn): string {
   return column.alignment === 'right' ? 'text-right' : 'text-left';
@@ -111,17 +113,19 @@ function HeaderCell({ column, list }: { column: ListColumn; list: Recommendation
   );
 }
 
-/** One stock's row: a click, or Enter, opens its drawer; its last cell is its Analyze. */
+/** One stock's row: a click, or Enter, opens its drawer; its first cell is its star, its last its Analyze. */
 function ListedStockRow({
   stock,
   columns,
   isSelected,
+  star,
   analyzeButton,
   onOpen,
 }: {
   stock: ListedStock;
   columns: ListColumn[];
   isSelected: boolean;
+  star: ReactNode;
   analyzeButton: ReactNode;
   onOpen: (symbol: string) => void;
 }) {
@@ -138,6 +142,7 @@ function ListedStockRow({
         onKeyDown={openOnEnter}
         className={rowClassOf(isRecommended, isSelected)}
       >
+        <td className={`${CELL_CLASS} ${STAR_COLUMN_WIDTH_CLASS} pr-0 py-[14px]`}>{star}</td>
         {columns.map((column) => (
           <td key={column.key} className={`${CELL_CLASS} ${alignmentClassOf(column)}`}>
             {column.renderValue(stock, investors)}
@@ -158,11 +163,13 @@ export function ListCard({
   list,
   openSymbol,
   onOpen,
+  starOf,
   analyzeButtonOf,
 }: {
   list: RecommendationListWithItsStocks;
   openSymbol: string | null;
   onOpen: (symbol: string) => void;
+  starOf: (stock: ListedStock) => ReactNode;
   analyzeButtonOf: (stock: ListedStock) => ReactNode;
 }) {
   const [isShowingAll, setIsShowingAll] = useState(false);
@@ -181,6 +188,9 @@ export function ListCard({
             <table className="w-full border-collapse text-[13px]">
               <thead>
                 <tr>
+                  <th scope="col" className={`${HEADER_CELL_CLASS} ${STAR_COLUMN_WIDTH_CLASS} pr-0`}>
+                    <span className="sr-only">Follow</span>
+                  </th>
                   {columns.map((column) => (
                     <HeaderCell key={column.key} column={column} list={list} />
                   ))}
@@ -196,6 +206,7 @@ export function ListCard({
                     stock={stock}
                     columns={columns}
                     isSelected={stock.figures.symbol === openSymbol}
+                    star={starOf(stock)}
                     analyzeButton={analyzeButtonOf(stock)}
                     onOpen={onOpen}
                   />

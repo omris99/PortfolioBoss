@@ -82,8 +82,8 @@ public class PortfolioSyncService {
     /**
      * Everything one {@code ./run.sh} connection read, and the holdings' company figures asked for after it.
      *
-     * @param reading            the portfolio, the closes, and each holding's contract details — its sector — and
-     *                           analysts' price targets
+     * @param reading            the portfolio, the closes, each holding's contract details — its sector —, and the
+     *                           analysts' price targets of the holdings and the followed stocks
      * @param companyFiguresByConId by contract id, the company figures of each holding a source answered for
      *                              (MY_HOLDINGS_TODO.md, decision 10); a holding missing from it keeps what was stored
      */
@@ -120,7 +120,7 @@ public class PortfolioSyncService {
         System.out.printf("[db] synced %d holdings (%d new, %d updated, %d closed)%n",
                 reportedConIds.size(), addedCount, updatedCount, closedCount);
         storeDailyCloses(reading.dailyCloses());
-        storeAnalystPriceTargets(reading.holdingAnalystPriceTargetsByConId());
+        storeAnalystPriceTargets(reading.analystPriceTargetsByConId());
         storeCompanyFigures(companyFiguresByConId);
         return new SyncResult(addedCount, updatedCount, closedCount);
     }

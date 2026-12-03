@@ -9,7 +9,7 @@ import java.time.format.DateTimeFormatter;
  */
 public final class AppMetadata {
 
-    public static final String VERSION = "0.45.0";
+    public static final String VERSION = "0.46.0";
     public static final String APP_NAME = "PortfolioBoss";
 
     private static final String STARTUP_TIME = LocalDateTime.now().format(DateTimeFormatter.ofPattern("ddMMyyyyHHmm"));
@@ -30,6 +30,20 @@ public final class AppMetadata {
 
 /*
  * Changelog:
+ * VERSION 0.46.0: [Following: stocks followed with a star]
+ * Star added on the Recommendations page: in a list's row, beside a recommendation and in the drawer's header it follows the stock; a full star asks before it stops following it.
+ * FollowedStockController added: POST /api/followed-stocks with the listed stock's id (201, 404, 409) and DELETE /api/followed-stocks/{id}, writing only PortfolioBoss's own table.
+ * followed_stock table (V25): one row per symbol, so the star stays after the stock leaves the lists — its contract, the star's time and price, its latest figures and next report.
+ * FollowedStocksSyncService added: once a trading day a followed stock takes the download's row, or one Finviz request for those that left the lists, and Finnhub's next report.
+ * Sync: a followed stock's contract is found by its symbol, and its closes and Dow Jones targets are read on every sync, like a holding's; without Finviz its last row stays, with its date.
+ * GET /api/recommendation-lists: followedStocks appended — each with the star's day and price, its change since the star, whether it is still in the lists, and the stock as a list row.
+ * FollowingCard added: between the recommendations and the lists, each followed stock as its drawer's header shows it, with "Starred 30/11/2026 at 170.86 · +8.2% since the star".
+ * ListedStockDrawer: opens for a followed stock that left the lists too, tagged "No longer in the lists"; the drawer's arrows go through the followed stocks first.
+ * Alerts: a followed stock gets the rules any stock has (StockAlertsCalculator, taken out of the holding's) — momentum, the two averages, the report, a cut —; held and followed, one alert.
+ * DOWN_SINCE_THE_STAR added: a followed stock 15% or more below its price at the star, a setting of its own; every alert of a followed stock not held is in the bell's Recommendations group.
+ * ConfirmDialog: its button's words can be set — "Stop following" for a star, "Delete" by default.
+ * Console: "[followedstocks] refreshed 3 followed stocks (1 out of the lists)"; the [ib] lines of the contract details and Dow Jones headlines count stocks, not only holdings.
+ *
  * VERSION 0.45.0: [The analysis's news from Finviz first, a month of it]
  * NewsSource added: a socket for the analysis's news, asked once for every stock before the analysis — Finviz's headlines first, Tavily's news search for the stocks Finviz has none of.
  * FinvizNews added: a stock's feed from Finviz's news export, one request a stock (its 100 rows are a request's), headlines only with their publisher, and no Tavily credit spent.

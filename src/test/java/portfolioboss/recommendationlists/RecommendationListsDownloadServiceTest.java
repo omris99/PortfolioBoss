@@ -135,7 +135,7 @@ class RecommendationListsDownloadServiceTest {
 
         recommendationListsDownloadService.downloadWhenDue(AFTER_TUESDAYS_CLOSE);
 
-        verify(finvizScreens, never()).stocksOf(any(), any());
+        verify(finvizScreens, never()).stocksOf(any(FinvizScreen.class), any());
         assertThat(countOf("select count(*) from stock_lists_download")).isZero();
     }
 

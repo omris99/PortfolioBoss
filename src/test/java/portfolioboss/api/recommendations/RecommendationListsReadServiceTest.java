@@ -11,11 +11,13 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import portfolioboss.ai.Sentiment;
 import portfolioboss.ai.StockAnalysisResult;
 import portfolioboss.api.marketdata.response.CompanyInfoResponse;
+import portfolioboss.api.recommendations.response.FollowedStockResponse;
 import portfolioboss.api.recommendations.response.ListedStockResponse;
 import portfolioboss.api.recommendations.response.RecommendationListResponse;
 import portfolioboss.api.recommendations.response.RecommendationListsResponse;
 import portfolioboss.db.analysis.StockAnalysisEntity;
 import portfolioboss.db.analysis.StockAnalysisRepository;
+import portfolioboss.db.followedstocks.FollowedStockEntity;
 import portfolioboss.db.investors.InvestorRepository;
 import portfolioboss.db.recommendationlists.StockListsDownloadEntity;
 import portfolioboss.ib.DailyClose;
@@ -65,6 +67,8 @@ class RecommendationListsReadServiceTest {
     private static final int YEAR_OF_CLOSES = 250;
     private static final int APPLE_CON_ID = 265598;
     private static final int VELQ_CON_ID = 9001;
+    private static final int STRX_CON_ID = 9003;
+    private static final Instant STARRED_AT = Instant.parse("2026-05-08T13:00:00Z");
     /** A report the screen shows from before the download: the latest, not the next. */
     private static final EarningsDate LATEST_REPORT =
             new EarningsDate(LocalDate.of(2026, 4, 30), EarningsDate.AFTER_THE_MARKET_CLOSES);
@@ -256,7 +260,105 @@ class RecommendationListsReadServiceTest {
                 .forEach(metric -> assertThat(metricsOfAStock).contains(metric));
     }
 
+    // ── the followed stocks (session 5) ─────────────────────────────────────────────────────────
+
+    /** VELQ starred at 50; its closes are read, so its change is from IB's last close — AAPL's half. */
+    @Test
+    void aFollowedStockStillInTheListsIsItsFirstListsRow() {
+        storeTheSyncAndTheDownload();
+        follow("VELQ", VELQ_CON_ID, screenedStockOf("VELQ", 60.0, NEXT_REPORT), 50.0, STARRED_AT);
+
+        RecommendationListsResponse lists = readTheLists();
+
+        FollowedStockResponse velq = lists.followedStocks().getFirst();
+        assertThat(velq.symbol()).isEqualTo("VELQ");
+        assertThat(velq.inTheLists()).isTrue();
+        assertThat(velq.followedAt()).isEqualTo(STARRED_AT);
+        assertThat(velq.figuresDownloadedAt()).isEqualTo(DOWNLOADED_AT);
+        assertThat(velq.stock()).isEqualTo(stockNamed(lists.lists().getFirst(), "VELQ"));
+        double lastClose = appleClose(YEAR_OF_CLOSES - 1) / 2;
+        assertThat(velq.changeSinceTheStarPercent()).isCloseTo((lastClose / 50.0 - 1) * 100, within(1e-9));
+    }
+
+    /**
+     * STRX left the lists after yesterday's download: it is built from its own latest figures — at 40, its target 52 —,
+     * without a place, other lists or a rule's checks, its Analyze by its row of yesterday, its next report Finnhub's.
+     * Its closes aren't stored, so its change is from the figures' price.
+     */
+    @Test
+    void aFollowedStockThatLeftTheListsIsBuiltFromItsOwnFigures() {
+        StockListsDownloadEntity yesterdaysDownload = new StockListsDownloadEntity("Finviz",
+                DOWNLOADED_AT.minusSeconds(86_400),
+                Map.of(RecommendationList.SLOW_GROWTH, List.of(screenedStockOf("STRX", 30.0, null))),
+                Map.of(), Map.of(RecommendationList.SLOW_GROWTH, 1), Map.of("STRX", STRX_CON_ID));
+        entityManager.persist(yesterdaysDownload);
+        storeTheSyncAndTheDownload();
+        Instant refreshedAt = DOWNLOADED_AT.plusSeconds(60);
+        FollowedStockEntity strx = follow("STRX", STRX_CON_ID, strxAt40WithATargetOf52(), 50.0, STARRED_AT);
+        strx.changeFigures(strxAt40WithATargetOf52(), refreshedAt);
+        strx.markRefreshed(NEXT_REPORT, refreshedAt);
+
+        RecommendationListsResponse lists = readTheLists();
+
+        FollowedStockResponse followedStrx = lists.followedStocks().getFirst();
+        assertThat(followedStrx.inTheLists()).isFalse();
+        assertThat(followedStrx.figuresDownloadedAt()).isEqualTo(refreshedAt);
+        assertThat(followedStrx.changeSinceTheStarPercent()).isCloseTo(-20.0, within(1e-9));
+        ListedStockResponse stock = followedStrx.stock();
+        assertThat(stock.listedStockId()).isEqualTo(yesterdaysDownload.listedStocks().getFirst().id());
+        assertThat(stock.conId()).isEqualTo(STRX_CON_ID);
+        assertThat(stock.figures().price()).isEqualTo(40.0);
+        assertThat(stock.upsideToTheAnalystsTargetPercent()).isCloseTo(30.0, within(1e-9));
+        assertThat(stock.placeAmongTheRecommendations()).isNull();
+        assertThat(stock.alsoInLists()).isEmpty();
+        assertThat(stock.recommendationChecks()).isEmpty();
+        assertThat(stock.momentum()).isNull();
+        assertThat(stock.companyInfo().nextEarningsDate()).isEqualTo(NEXT_REPORT);
+        assertThat(stock.companyInfo().answeredAt()).isEqualTo(refreshedAt);
+    }
+
+    /** NOVO's screen shows its latest report, already past; followed, its next report is the one Finnhub gave. */
+    @Test
+    void aFollowedStocksNextReportIsFinnhubsInItsListsRowToo() {
+        storeTheSyncAndTheDownload();
+        follow("NOVO", null, screenedStockOf("NOVO", 80.0, LATEST_REPORT), 100.0, STARRED_AT)
+                .markRefreshed(NEXT_REPORT, DOWNLOADED_AT);
+
+        assertThat(fastGrowthStockNamed("NOVO").companyInfo().nextEarningsDate()).isEqualTo(NEXT_REPORT);
+    }
+
+    @Test
+    void theLatestStarIsFirst() {
+        storeTheSyncAndTheDownload();
+        follow("VELQ", VELQ_CON_ID, screenedStockOf("VELQ", 60.0, NEXT_REPORT), 50.0, STARRED_AT);
+        follow("NOVO", null, screenedStockOf("NOVO", 80.0, LATEST_REPORT), 100.0, STARRED_AT.plusSeconds(60));
+
+        assertThat(readTheLists().followedStocks()).extracting(FollowedStockResponse::symbol)
+                .containsExactly("NOVO", "VELQ");
+    }
+
+    @Test
+    void withoutAStarThereIsNoFollowedStock() {
+        storeTheSyncAndTheDownload();
+
+        assertThat(readTheLists().followedStocks()).isEmpty();
+    }
+
     // ── helpers ─────────────────────────────────────────────────────────────────────────────────
+
+    private FollowedStockEntity follow(String symbol, Integer conId, ScreenedStock figures, double priceAtTheStar,
+                                      Instant followedAt) {
+        FollowedStockEntity followedStock =
+                new FollowedStockEntity(symbol, conId, figures, DOWNLOADED_AT, priceAtTheStar, followedAt);
+        entityManager.persist(followedStock);
+        return followedStock;
+    }
+
+    /** STRX's own latest row: a price of 40, the analysts' target 52 — 30% above it. */
+    private ScreenedStock strxAt40WithATargetOf52() {
+        return new ScreenedStock("STRX", "STRX Inc", "Industrials", "Engineering", "USA", 2100.0, 40.0, 18.0, 15.0,
+                1.1, 2.0, 0.9, 20.0, 10.0, 30.0, 6.0, 40.0, 12.0, 8.0, 0.5, null, 52.0, 2.0);
+    }
 
     /** The account holds AAPL; the closes of AAPL and VELQ are stored; the lists were downloaded the same day. */
     private void storeTheSyncAndTheDownload() {

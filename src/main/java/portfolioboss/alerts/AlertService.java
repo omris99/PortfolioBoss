@@ -7,6 +7,7 @@ import portfolioboss.calculation.alerts.AlertCondition;
 import portfolioboss.calculation.alerts.AlertKey;
 import portfolioboss.calculation.alerts.AlertSetting;
 import portfolioboss.calculation.alerts.AlertSettings;
+import portfolioboss.calculation.alerts.FollowedStockAlertsCalculator;
 import portfolioboss.calculation.alerts.HoldingAlertsCalculator;
 import portfolioboss.calculation.marketdata.DailyClosesWithSpy;
 import portfolioboss.calculation.portfolio.PortfolioWeightsCalculator;
@@ -15,6 +16,8 @@ import portfolioboss.db.alerts.AlertEntity;
 import portfolioboss.db.alerts.AlertRepository;
 import portfolioboss.db.alerts.AlertSettingEntity;
 import portfolioboss.db.alerts.AlertSettingRepository;
+import portfolioboss.db.followedstocks.FollowedStockEntity;
+import portfolioboss.db.followedstocks.FollowedStockRepository;
 import portfolioboss.db.marketdata.AnalystPriceTargetRepository;
 import portfolioboss.db.marketdata.DailyCloseRepository;
 import portfolioboss.db.marketdata.StockEntity;
@@ -61,13 +64,14 @@ public class AlertService {
     private final AnalystPriceTargetRepository analystPriceTargetRepository;
     private final StockListsDownloadRepository stockListsDownloadRepository;
     private final StockSplitRepository stockSplitRepository;
+    private final FollowedStockRepository followedStockRepository;
 
     public AlertService(AlertRepository alertRepository, AlertSettingRepository alertSettingRepository,
                         AccountStateRepository accountStateRepository, HoldingRepository holdingRepository,
                         DailyCloseRepository dailyCloseRepository, StockRepository stockRepository,
                         AnalystPriceTargetRepository analystPriceTargetRepository,
                         StockListsDownloadRepository stockListsDownloadRepository,
-                        StockSplitRepository stockSplitRepository) {
+                        StockSplitRepository stockSplitRepository, FollowedStockRepository followedStockRepository) {
         this.alertRepository = alertRepository;
         this.alertSettingRepository = alertSettingRepository;
         this.accountStateRepository = accountStateRepository;
@@ -77,6 +81,7 @@ public class AlertService {
         this.analystPriceTargetRepository = analystPriceTargetRepository;
         this.stockListsDownloadRepository = stockListsDownloadRepository;
         this.stockSplitRepository = stockSplitRepository;
+        this.followedStockRepository = followedStockRepository;
     }
 
     /**
@@ -92,6 +97,7 @@ public class AlertService {
         }
         AlertSettings settings = alertSettingRepository.alertSettings();
         List<AlertCondition> conditionsTrueNow = new ArrayList<>(holdingConditionsOf(latestSync, settings));
+        conditionsTrueNow.addAll(followedStockConditionsOf(latestSync, settings));
         conditionsTrueNow.addAll(recommendationConditions(settings));
 
         Map<AlertKey, AlertEntity> openAlertByKey = alertRepository.findByEndedAtIsNull().stream()
@@ -143,8 +149,7 @@ public class AlertService {
                 .toList();
         PortfolioWeightsCalculator portfolioWeights =
                 new PortfolioWeightsCalculator(openHoldings, latestSync.totalCashValue());
-        // the day the report and the cuts are counted from: the sync's, as the timing note on the screen counts it
-        LocalDate syncDate = latestSync.asOf().atZone(ZoneId.systemDefault()).toLocalDate();
+        LocalDate syncDate = syncDateOf(latestSync);
 
         List<AlertCondition> conditions = new ArrayList<>();
         for (HoldingEntity holdingEntity : holdings) {
@@ -163,6 +168,41 @@ public class AlertService {
             conditions.addAll(holdingAlerts.conditionsTrueNow());
         }
         return conditions;
+    }
+
+    /**
+     * Every followed stock's whose IB contract is known (RECOMMENDATIONS_FINVIZ_TODO.md, session 5) — after the
+     * holdings': a stock held and followed has one alert of each condition, the holding's, since
+     * {@link AlertChangesCalculator} keeps a key's first condition.
+     */
+    private List<AlertCondition> followedStockConditionsOf(AccountStateEntity latestSync, AlertSettings settings) {
+        List<FollowedStockEntity> followedStocks = followedStockRepository.findAll().stream()
+                .filter(followedStock -> followedStock.conId() != null)
+                .toList();
+        if (followedStocks.isEmpty()) {
+            return List.of();
+        }
+        List<Integer> conIds = followedStocks.stream().map(FollowedStockEntity::conId).toList();
+        DailyClosesWithSpy dailyCloses = dailyCloseRepository.dailyClosesWithSpy(conIds);
+        Map<Integer, List<AnalystPriceTarget>> analystPriceTargetsByConId =
+                analystPriceTargetRepository.analystPriceTargetsByConId(conIds);
+        LocalDate syncDate = syncDateOf(latestSync);
+        return followedStocks.stream()
+                .flatMap(followedStock -> new FollowedStockAlertsCalculator(
+                        followedStock.conId(),
+                        followedStock.symbol(),
+                        dailyCloses.momentumOf(followedStock.conId()),
+                        followedStock.priceAtTheStar(),
+                        followedStock.nextEarningsDate(),
+                        analystPriceTargetsByConId.getOrDefault(followedStock.conId(), List.of()),
+                        settings,
+                        syncDate).conditionsTrueNow().stream())
+                .toList();
+    }
+
+    /** The day the report and the cuts are counted from: the sync's, as the timing note on the screen counts it. */
+    private LocalDate syncDateOf(AccountStateEntity latestSync) {
+        return latestSync.asOf().atZone(ZoneId.systemDefault()).toLocalDate();
     }
 
     /**

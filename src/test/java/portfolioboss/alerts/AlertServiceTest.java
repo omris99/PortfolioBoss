@@ -13,10 +13,12 @@ import portfolioboss.calculation.alerts.AlertSetting;
 import portfolioboss.calculation.splits.StockSplit;
 import portfolioboss.db.alerts.AlertSettingEntity;
 import portfolioboss.db.alerts.AlertSettingRepository;
+import portfolioboss.db.followedstocks.FollowedStockEntity;
 import portfolioboss.db.recommendationlists.StockListsDownloadEntity;
 import portfolioboss.db.recommendationlists.StockListsDownloadRepository;
 import portfolioboss.db.splits.StockSplitEntity;
 import portfolioboss.db.splits.StockSplitRepository;
+import portfolioboss.ib.DailyClose;
 import portfolioboss.ib.Holding;
 import portfolioboss.ib.PortfolioSnapshot;
 import portfolioboss.model.alerts.AlertType;
@@ -28,6 +30,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -297,7 +300,83 @@ class AlertServiceTest {
                 .containsExactly("WXYZ");
     }
 
+    // ── the followed stocks (RECOMMENDATIONS_FINVIZ_TODO.md, session 5) ────────────────────────
+
+    /** VELQ, not held, starred at 100, last closed at 80: 20% down since the star. */
+    @Test
+    void aFollowedStockThatFellSinceItsStarIsAnAlert() {
+        syncWithClosesOf(VELQ_CON_ID, closesFallingTo(80.0));
+        follow("VELQ", VELQ_CON_ID, 100.0);
+
+        alertService.checkAlerts();
+
+        assertThat(jdbc.queryForMap("select con_id, symbol, message from alert where alert_type = 'DOWN_SINCE_THE_STAR'"))
+                .containsEntry("con_id", VELQ_CON_ID)
+                .containsEntry("symbol", "VELQ")
+                .containsEntry("message", "Down 20.0% since the star at 100.00");
+    }
+
+    /** ABCD is held and followed: its close under the 50-day average is one alert, the holding's. */
+    @Test
+    void aStockHeldAndFollowedHasOneAlertOfACondition() {
+        syncWithClosesOf(ABCD_CON_ID, closesFallingTo(80.0));
+        follow("ABCD", ABCD_CON_ID, 80.0);
+
+        alertService.checkAlerts();
+
+        assertThat(countOf("select count(*) from alert where alert_type = 'CLOSED_BELOW_SMA50' and con_id = "
+                + ABCD_CON_ID)).isEqualTo(1);
+    }
+
+    @Test
+    void aStockNoLongerFollowedEndsItsAlerts() {
+        syncWithClosesOf(VELQ_CON_ID, closesFallingTo(80.0));
+        follow("VELQ", VELQ_CON_ID, 100.0);
+        alertService.checkAlerts();
+
+        jdbc.update("delete from followed_stock");
+        alertService.checkAlerts();
+
+        assertThat(countOf("select count(*) from alert where con_id = " + VELQ_CON_ID + " and ended_at is null"))
+                .isZero();
+        assertThat(countOf("select count(*) from alert where con_id = " + VELQ_CON_ID)).isPositive();
+    }
+
+    /** An alert is kept by IB contract: a followed stock TWS hasn't found has none. */
+    @Test
+    void aFollowedStockWithoutAContractHasNoAlert() {
+        syncAt(FIRST_SYNC, 0, 0);
+        follow("NEWQ", null, 100.0);
+
+        alertService.checkAlerts();
+
+        assertThat(countOf("select count(*) from alert where symbol = 'NEWQ'")).isZero();
+    }
+
     // ── helpers ─────────────────────────────────────────────────────────────────────────────────
+
+    /** The first sync of ABCD and WXYZ, no P&L, with a year of one contract's closes. */
+    private void syncWithClosesOf(int conId, List<DailyClose> closes) {
+        portfolioSyncService.sync(new PortfolioSnapshot(ACCOUNT, FIRST_SYNC, 70_000.0, 50_000.0, List.of(
+                holdingOf("ABCD", ABCD_CON_ID, 0),
+                holdingOf("WXYZ", WXYZ_CON_ID, 0))), Map.of(conId, closes));
+    }
+
+    /** 250 closes falling half a dollar a day to {@code lastClose}: under its 50-day average. */
+    private List<DailyClose> closesFallingTo(double lastClose) {
+        List<DailyClose> closes = new ArrayList<>();
+        LocalDate lastDay = LocalDate.of(2026, 11, 10);
+        for (int daysBefore = 249; daysBefore >= 0; daysBefore--) {
+            closes.add(new DailyClose(lastDay.minusDays(daysBefore), lastClose + daysBefore * 0.5));
+        }
+        return closes;
+    }
+
+    private void follow(String symbol, Integer conId, double priceAtTheStar) {
+        entityManager.persist(new FollowedStockEntity(symbol, conId, screenedStockOf(symbol), FIRST_DOWNLOAD,
+                priceAtTheStar, FIRST_DOWNLOAD));
+        entityManager.flush();
+    }
 
     /** ABCD and WXYZ, 100 shares each at an average of $100, with these unrealized P&Ls; $50,000 of cash. */
     private void syncAt(Instant syncedAt, double abcdUnrealizedPnl, double wxyzUnrealizedPnl) {

@@ -135,6 +135,25 @@ export interface RecommendationListWithItsStocks {
   stocks: ListedStock[];
 }
 
+/** A stock marked with a star (session 5): followed, whether or not it is still in the lists. */
+export interface FollowedStock {
+  /** Its row: the star's second press removes it by it. */
+  followedStockId: number;
+  symbol: string;
+  /** ISO instant of the star. */
+  followedAt: string;
+  /** Its price when the star was pressed; `null` when it had none. */
+  priceAtTheStar: number | null;
+  /** Its price now against then: 8.2 is +8.2%; `null` without one of the two. */
+  changeSinceTheStarPercent: number | null;
+  /** Whether the latest download has it in a list; when not, "No longer in the lists". */
+  inTheLists: boolean;
+  /** ISO instant its figures came: the latest download's while in the lists, its own request's after. */
+  figuresDownloadedAt: string;
+  /** As a list's row shows it — its first list's while in the lists; out of them, without a place or checks. */
+  stock: ListedStock;
+}
+
 /** The answer of `GET /api/recommendation-lists`. */
 export interface RecommendationLists {
   /** Finviz's token is set; without it the page says "Finviz is not connected". */
@@ -145,4 +164,6 @@ export interface RecommendationLists {
   lists: RecommendationListWithItsStocks[];
   /** "up to three from each list". */
   mostRecommendationsInAList: number;
+  /** The stocks marked with a star, the latest star first; empty when none is. */
+  followedStocks: FollowedStock[];
 }

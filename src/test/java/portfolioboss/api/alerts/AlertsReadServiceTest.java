@@ -17,10 +17,13 @@ import portfolioboss.db.alerts.AlertEntity;
 import portfolioboss.db.alerts.AlertRepository;
 import portfolioboss.db.alerts.AlertSettingEntity;
 import portfolioboss.db.alerts.AlertSettingRepository;
+import portfolioboss.db.followedstocks.FollowedStockEntity;
+import portfolioboss.db.followedstocks.FollowedStockRepository;
 import portfolioboss.ib.Holding;
 import portfolioboss.ib.PortfolioSnapshot;
 import portfolioboss.model.alerts.AlertGroup;
 import portfolioboss.model.alerts.AlertType;
+import portfolioboss.model.recommendations.ScreenedStock;
 import portfolioboss.sync.PortfolioSyncService;
 
 import java.math.BigDecimal;
@@ -58,6 +61,9 @@ class AlertsReadServiceTest {
 
     @Autowired
     private AlertSettingRepository alertSettingRepository;
+
+    @Autowired
+    private FollowedStockRepository followedStockRepository;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -114,6 +120,24 @@ class AlertsReadServiceTest {
                         tuple("BECAME_A_RECOMMENDATION HOTA", AlertGroup.RECOMMENDATIONS));
     }
 
+    /**
+     * RECOMMENDATIONS_FINVIZ_TODO.md, session 5: HOTA is followed and not held — its momentum alert is the Recommendations
+     * page's; ABCD is followed and held — first of all a holding.
+     */
+    @Test
+    void aFollowedStockNotHeldHasItsAlertsInTheRecommendationsGroup() {
+        followedStockRepository.save(followedStockOf("HOTA", HOTA_CON_ID));
+        followedStockRepository.save(followedStockOf("ABCD", ABCD_CON_ID));
+        storeAlert(AlertType.MOMENTUM_TURNED_WEAK, HOTA_CON_ID, "HOTA", SYNCED_AT);
+        storeAlert(AlertType.MOMENTUM_TURNED_WEAK, ABCD_CON_ID, "ABCD", SYNCED_AT.plusSeconds(60));
+
+        List<AlertResponse> alerts = alertsReadService.currentAlerts().alerts();
+
+        assertThat(alerts).extracting(AlertResponse::symbol, AlertResponse::group).containsExactly(
+                tuple("ABCD", AlertGroup.YOUR_HOLDINGS),
+                tuple("HOTA", AlertGroup.RECOMMENDATIONS));
+    }
+
     @Test
     void aTypeTurnedOffIsNotShown() {
         storeAlert(AlertType.FAR_BELOW_AVERAGE_COST, ABCD_CON_ID, "ABCD", SYNCED_AT);
@@ -151,6 +175,14 @@ class AlertsReadServiceTest {
     private void storeAlert(AlertType type, int conId, String symbol, Instant createdAt) {
         alertRepository.save(new AlertEntity(
                 new AlertCondition(new AlertKey(type, conId, null), symbol, "A made-up alert of " + symbol), createdAt));
+    }
+
+    /** Every figure made up; only the symbol and the contract matter here. */
+    private FollowedStockEntity followedStockOf(String symbol, int conId) {
+        ScreenedStock figures = new ScreenedStock(symbol, symbol + " Inc", "Technology", "Software", "USA", 5230.40,
+                82.15, 34.10, 28.40, 1.4, 6.10, 4.20, 30.20, 12.50, 18.30, 9.40, 71.20, 22.10, 15.30, 0.42, null, 95.00,
+                1.90);
+        return new FollowedStockEntity(symbol, conId, figures, SYNCED_AT, 82.15, SYNCED_AT);
     }
 
     private Holding holdingOf(String symbol, int conId) {

@@ -9,6 +9,8 @@ import portfolioboss.calculation.alerts.AlertGroupCalculator;
 import portfolioboss.calculation.alerts.AlertSettings;
 import portfolioboss.db.alerts.AlertRepository;
 import portfolioboss.db.alerts.AlertSettingRepository;
+import portfolioboss.db.followedstocks.FollowedStockEntity;
+import portfolioboss.db.followedstocks.FollowedStockRepository;
 import portfolioboss.db.portfolio.AccountStateRepository;
 import portfolioboss.db.portfolio.HoldingEntity;
 import portfolioboss.db.portfolio.HoldingRepository;
@@ -17,6 +19,7 @@ import portfolioboss.model.portfolio.HoldingStatus;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -31,13 +34,16 @@ public class AlertsReadService {
     private final AlertSettingRepository alertSettingRepository;
     private final AccountStateRepository accountStateRepository;
     private final HoldingRepository holdingRepository;
+    private final FollowedStockRepository followedStockRepository;
 
     public AlertsReadService(AlertRepository alertRepository, AlertSettingRepository alertSettingRepository,
-                             AccountStateRepository accountStateRepository, HoldingRepository holdingRepository) {
+                             AccountStateRepository accountStateRepository, HoldingRepository holdingRepository,
+                             FollowedStockRepository followedStockRepository) {
         this.alertRepository = alertRepository;
         this.alertSettingRepository = alertSettingRepository;
         this.accountStateRepository = accountStateRepository;
         this.holdingRepository = holdingRepository;
+        this.followedStockRepository = followedStockRepository;
     }
 
     /**
@@ -51,11 +57,12 @@ public class AlertsReadService {
         List<HoldingEntity> holdings = holdingsOfTheLatestSync();
         Map<Integer, Long> holdingIdByConId = holdingIdByConId(holdings);
         Set<Integer> conIdsHeldNow = conIdsHeldNow(holdings);
+        Set<Integer> conIdsFollowedNow = conIdsFollowedNow();
         List<AlertResponse> alerts = enabledTypes.isEmpty() ? List.of()
                 : alertRepository.findByAlertTypeInOrderByCreatedAtDescIdDesc(enabledTypes).stream()
                         .map(alert -> new AlertResponse(alert, holdingIdByConId.get(alert.conId()),
-                                new AlertGroupCalculator(alert.alertType(), conIdsHeldNow.contains(alert.conId()))
-                                        .group()))
+                                new AlertGroupCalculator(alert.alertType(), conIdsHeldNow.contains(alert.conId()),
+                                        conIdsFollowedNow.contains(alert.conId())).group()))
                         .toList();
         return new AlertsResponse(alerts, settings.allSettings().stream().map(AlertSettingResponse::new).toList());
     }
@@ -77,6 +84,14 @@ public class AlertsReadService {
         return holdings.stream()
                 .filter(holding -> holding.status() == HoldingStatus.OPEN)
                 .map(HoldingEntity::conId)
+                .collect(Collectors.toSet());
+    }
+
+    /** The contracts of the followed stocks: a stock followed and not held has its alerts in "Recommendations". */
+    private Set<Integer> conIdsFollowedNow() {
+        return followedStockRepository.findAll().stream()
+                .map(FollowedStockEntity::conId)
+                .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
     }
 }

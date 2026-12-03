@@ -49,6 +49,12 @@ export const ALERT_SETTING_LINES: Record<AlertType, AlertSettingLine> = {
   TRADES_DONT_MATCH_IB: { kind: 'plain', text: 'The trades entered don’t match IB' },
   // Its group's heading says Recommendations already.
   BECAME_A_RECOMMENDATION: { kind: 'plain', text: 'A stock became a recommendation' },
+  DOWN_SINCE_THE_STAR: {
+    kind: 'withNumber',
+    textBeforeNumber: 'A followed stock',
+    range: PERCENT,
+    textAfterNumber: '% or more below its price at the star',
+  },
 };
 
 /** The drawer's sections, in the order of `alerts.AlertType`. */
@@ -57,7 +63,7 @@ export const ALERT_SETTING_GROUPS: { heading: string; types: AlertType[] }[] = [
   { heading: 'Earnings', types: ['EARNINGS_SOON'] },
   { heading: 'Analysts', types: ['ANALYST_CUT_TARGET'] },
   { heading: 'My holdings', types: ['FAR_BELOW_AVERAGE_COST', 'ABOVE_WEIGHT_LIMIT', 'TRADES_DONT_MATCH_IB'] },
-  { heading: 'Recommendations', types: ['BECAME_A_RECOMMENDATION'] },
+  { heading: 'Recommendations', types: ['BECAME_A_RECOMMENDATION', 'DOWN_SINCE_THE_STAR'] },
 ];
 
 /** Whether a typed number is one the server will take for this range. */

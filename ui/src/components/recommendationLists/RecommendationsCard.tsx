@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Info } from 'lucide-react';
 import { CARD_CLASS, COUNT_CHIP_CLASS, TAG_CLASS } from '../../lib/styles';
 import type {
@@ -53,11 +54,13 @@ function PickRow({
   stock,
   list,
   lists,
+  starOf,
   onOpen,
 }: {
   stock: ListedStock;
   list: RecommendationListWithItsStocks;
   lists: RecommendationListWithItsStocks[];
+  starOf: (stock: ListedStock) => ReactNode;
   onOpen: (symbol: string) => void;
 }) {
   const investors = useInvestors();
@@ -65,8 +68,9 @@ function PickRow({
   const placeInTheList = list.stocks.indexOf(stock) + 1;
   return (
     <li className="flex flex-col gap-1 border-t py-2.5">
-      <div className="flex items-baseline gap-2">
+      <div className="flex items-center gap-2">
         <span className="text-caption font-medium text-faint">{stock.placeAmongTheRecommendations}</span>
+        {starOf(stock)}
         <button
           type="button"
           onClick={() => onOpen(stock.figures.symbol)}
@@ -97,10 +101,12 @@ function PickRow({
 function PicksOfAList({
   list,
   lists,
+  starOf,
   onOpen,
 }: {
   list: RecommendationListWithItsStocks;
   lists: RecommendationListWithItsStocks[];
+  starOf: (stock: ListedStock) => ReactNode;
   onOpen: (symbol: string) => void;
 }) {
   const recommendedStocks = recommendedStocksOf(list);
@@ -115,7 +121,14 @@ function PicksOfAList({
       ) : (
         <ul className="mt-2">
           {recommendedStocks.map((stock) => (
-            <PickRow key={stock.listedStockId} stock={stock} list={list} lists={lists} onOpen={onOpen} />
+            <PickRow
+              key={stock.listedStockId}
+              stock={stock}
+              list={list}
+              lists={lists}
+              starOf={starOf}
+              onOpen={onOpen}
+            />
           ))}
         </ul>
       )}
@@ -152,9 +165,11 @@ function HowTheyArePicked({ recommendationLists }: { recommendationLists: Recomm
  */
 export function RecommendationsCard({
   recommendationLists,
+  starOf,
   onOpen,
 }: {
   recommendationLists: RecommendationLists;
+  starOf: (stock: ListedStock) => ReactNode;
   onOpen: (symbol: string) => void;
 }) {
   const lists = recommendationLists.lists;
@@ -173,7 +188,7 @@ export function RecommendationsCard({
       </div>
       <div className="grid grid-cols-3 gap-px bg-line">
         {lists.map((list) => (
-          <PicksOfAList key={list.recommendationList} list={list} lists={lists} onOpen={onOpen} />
+          <PicksOfAList key={list.recommendationList} list={list} lists={lists} starOf={starOf} onOpen={onOpen} />
         ))}
       </div>
       <div className="flex items-center gap-1.5 border-t bg-subtle px-5 py-2.5 text-caption text-muted">

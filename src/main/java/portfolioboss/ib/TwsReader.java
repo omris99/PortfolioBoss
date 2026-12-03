@@ -78,15 +78,19 @@ public class TwsReader {
      * {@code ./run.sh}'s startup: everything {@link #readEverythingOnOneConnection} reads. Waits for a reading already
      * running to end. {@code null} when the portfolio could not be read; the reason has been printed.
      *
-     * @param symbolsToFind         stocks known only by their symbol, as IB writes it: their contracts are found, and
-     *                              their closes read
-     * @param moreConIdsToReadClosesOf contracts whose closes are read besides the holdings' and SPY's
+     * @param symbolsToFind                    stocks known only by their symbol, as IB writes it: their contracts are
+     *                                         found, and their closes read
+     * @param moreConIdsToReadClosesOf         contracts whose closes are read besides the holdings' and SPY's
+     * @param moreConIdsToReadAnalystTargetsOf contracts whose Dow Jones targets are read besides the holdings' — the
+     *                                         followed stocks' (RECOMMENDATIONS_FINVIZ_TODO.md, session 5)
      */
-    public TwsReading readPortfolio(Collection<String> symbolsToFind, Collection<Integer> moreConIdsToReadClosesOf)
+    public TwsReading readPortfolio(Collection<String> symbolsToFind, Collection<Integer> moreConIdsToReadClosesOf,
+                                    Collection<Integer> moreConIdsToReadAnalystTargetsOf)
             throws InterruptedException {
         oneReadingAtATime.lock();
         try {
-            return readEverythingOnOneConnection(symbolsToFind, moreConIdsToReadClosesOf);
+            return readEverythingOnOneConnection(symbolsToFind, moreConIdsToReadClosesOf,
+                    moreConIdsToReadAnalystTargetsOf);
         } catch (TwsUnavailableException e) {
             System.err.println(e.reason());
             return null;
@@ -102,13 +106,15 @@ public class TwsReader {
      * @throws TwsUnavailableException when TWS can't be read; the reason has been printed
      */
     public TwsReading readPortfolioUnlessBusy(Collection<String> symbolsToFind,
-                                              Collection<Integer> moreConIdsToReadClosesOf)
+                                              Collection<Integer> moreConIdsToReadClosesOf,
+                                              Collection<Integer> moreConIdsToReadAnalystTargetsOf)
             throws InterruptedException {
         if (!oneReadingAtATime.tryLock()) {
             throw new TwsBusyException(ANOTHER_READING_RUNS);
         }
         try {
-            return readEverythingOnOneConnection(symbolsToFind, moreConIdsToReadClosesOf);
+            return readEverythingOnOneConnection(symbolsToFind, moreConIdsToReadClosesOf,
+                    moreConIdsToReadAnalystTargetsOf);
         } catch (TwsUnavailableException e) {
             System.err.println(e.reason());
             throw e;
@@ -118,33 +124,35 @@ public class TwsReader {
     }
 
     /**
-     * One connection, opened here and closed at the end: the portfolio, then the holdings' contract details, then the
-     * analysts' price targets in the holdings' Dow Jones headlines, then the contracts of the stocks known only by their
-     * symbol, then the daily closes of the holdings, of SPY, of the stocks found by their symbol and of
-     * {@code moreConIdsToReadClosesOf}. The caller holds the lock.
+     * One connection, opened here and closed at the end: the portfolio, then the contract details of the holdings and
+     * of {@code moreConIdsToReadAnalystTargetsOf}, then the analysts' price targets in their Dow Jones headlines, then the
+     * contracts of the stocks known only by their symbol, then the daily closes of the holdings, of SPY, of the stocks
+     * found by their symbol and of {@code moreConIdsToReadClosesOf}. The caller holds the lock.
      *
      * @throws TwsUnavailableException when the portfolio could not be read
      */
     private TwsReading readEverythingOnOneConnection(Collection<String> symbolsToFind,
-                                                     Collection<Integer> moreConIdsToReadClosesOf)
+                                                     Collection<Integer> moreConIdsToReadClosesOf,
+                                                     Collection<Integer> moreConIdsToReadAnalystTargetsOf)
             throws InterruptedException {
         IbGateway gateway = new IbGateway();
         try {
             PortfolioSnapshot snapshot = connectAndReadPortfolio(gateway);
-            Map<Integer, StockContractDetails> holdingContractDetailsByConId =
-                    readContractDetailsOfHoldings(gateway, snapshot);
-            Map<Integer, List<AnalystPriceTarget>> holdingAnalystPriceTargetsByConId =
-                    readAnalystPriceTargets(gateway, holdingContractDetailsByConId);
+            List<Integer> holdingConIds = snapshot.holdings().stream().map(Holding::conId).distinct().toList();
+            Map<Integer, StockContractDetails> contractDetailsByConId =
+                    readContractDetails(gateway, holdingConIds, moreConIdsToReadAnalystTargetsOf);
+            Map<Integer, List<AnalystPriceTarget>> analystPriceTargetsByConId =
+                    readAnalystPriceTargets(gateway, contractDetailsByConId);
 
             Map<String, Integer> conIdsFoundBySymbol = findContractsBySymbol(gateway, symbolsToFind);
 
-            Set<Integer> conIds = new LinkedHashSet<>();
-            snapshot.holdings().forEach(holding -> conIds.add(holding.conId()));
+            Set<Integer> conIds = new LinkedHashSet<>(holdingConIds);
             conIds.add(Benchmark.SPY_CON_ID);
             conIds.addAll(conIdsFoundBySymbol.values());
             conIds.addAll(moreConIdsToReadClosesOf);
-            return new TwsReading(snapshot, readDailyCloses(gateway, conIds), holdingContractDetailsByConId,
-                    holdingAnalystPriceTargetsByConId, conIdsFoundBySymbol);
+            return new TwsReading(snapshot, readDailyCloses(gateway, conIds),
+                    holdingContractDetailsOf(contractDetailsByConId, holdingConIds), analystPriceTargetsByConId,
+                    conIdsFoundBySymbol);
         } finally {
             gateway.disconnect();
         }
@@ -211,38 +219,50 @@ public class TwsReader {
 
     /**
      * Still connected: the contract details of every holding — its sector (MY_HOLDINGS_TODO.md, decision 11) and the
-     * name its headlines are read with. One whose details fail or come late is left out, and keeps the sector stored
-     * before.
+     * name its headlines are read with — and of the other stocks whose headlines are read, for their names. One whose
+     * details fail or come late is left out; a holding keeps the sector stored before.
      */
-    private Map<Integer, StockContractDetails> readContractDetailsOfHoldings(IbGateway gateway,
-                                                                            PortfolioSnapshot snapshot)
+    private Map<Integer, StockContractDetails> readContractDetails(IbGateway gateway, List<Integer> holdingConIds,
+                                                                   Collection<Integer> moreConIds)
             throws InterruptedException {
-        List<Integer> holdingConIds = snapshot.holdings().stream().map(Holding::conId).distinct().toList();
+        Set<Integer> conIds = new LinkedHashSet<>(holdingConIds);
+        conIds.addAll(moreConIds);
         long requestedAt = System.nanoTime();
-        if (!holdingConIds.isEmpty()) {
-            gateway.requestContractDetails(holdingConIds);
+        if (!conIds.isEmpty()) {
+            gateway.requestContractDetails(List.copyOf(conIds));
             boolean everyRequestEnded =
                     gateway.awaitContractDetails(CONTRACT_DETAILS_LONGEST_SILENCE, CONTRACT_DETAILS_LONGEST_WAIT);
             printWhenStillMissing(everyRequestEnded, "contract details", requestedAt);
         }
-        Map<Integer, StockContractDetails> holdingContractDetailsByConId = gateway.contractDetails();
-        System.out.printf("[ib] contract details received for %d of %d holdings in %ds%n",
-                holdingContractDetailsByConId.size(), holdingConIds.size(), secondsSince(requestedAt));
+        Map<Integer, StockContractDetails> contractDetailsByConId = gateway.contractDetails();
+        System.out.printf("[ib] contract details received for %d of %d stocks in %ds%n",
+                contractDetailsByConId.size(), conIds.size(), secondsSince(requestedAt));
+        return contractDetailsByConId;
+    }
+
+    /** The holdings' own contract details: the sync takes their sectors from them. */
+    private Map<Integer, StockContractDetails> holdingContractDetailsOf(
+            Map<Integer, StockContractDetails> contractDetailsByConId, List<Integer> holdingConIds) {
+        Map<Integer, StockContractDetails> holdingContractDetailsByConId = new LinkedHashMap<>();
+        holdingConIds.stream()
+                .filter(contractDetailsByConId::containsKey)
+                .forEach(conId -> holdingContractDetailsByConId.put(conId, contractDetailsByConId.get(conId)));
         return holdingContractDetailsByConId;
     }
 
     /**
-     * Still connected: half a year of each holding's Dow Jones headlines, page by page, and the analysts' price targets
-     * in them (decision 14). A holding without a company name is not read: its headlines couldn't be told from other
-     * companies'. One whose headlines fail or come late keeps the targets stored before.
+     * Still connected: half a year of each stock's Dow Jones headlines — the holdings' and the followed stocks' —, page by
+     * page, and the analysts' price targets in them (decision 14). A stock without a company name is not read: its
+     * headlines couldn't be told from other companies'. One whose headlines fail or come late keeps the targets stored
+     * before.
      *
-     * @param holdingContractDetailsByConId each holding's contract details: IB's name of its company
+     * @param contractDetailsByConId each stock's contract details: IB's name of its company
      */
     private Map<Integer, List<AnalystPriceTarget>> readAnalystPriceTargets(
-            IbGateway gateway, Map<Integer, StockContractDetails> holdingContractDetailsByConId)
+            IbGateway gateway, Map<Integer, StockContractDetails> contractDetailsByConId)
             throws InterruptedException {
         Map<Integer, String> companyNameByConId = new LinkedHashMap<>();
-        holdingContractDetailsByConId.forEach((conId, contractDetails) ->
+        contractDetailsByConId.forEach((conId, contractDetails) ->
                 companyNameByConId.put(conId, contractDetails.companyName()));
         List<Integer> conIdsToRead = companyNameByConId.keySet().stream()
                 .filter(conId -> hasCompanyName(companyNameByConId.get(conId)))
@@ -254,7 +274,7 @@ public class TwsReader {
                 .minusMonths(AnalystPriceTarget.MONTHS_COUNTED)
                 .atStartOfDay();
         NewsHeadlinePaging paging = new NewsHeadlinePaging(conIdsToRead, oldestWanted);
-        System.out.printf("[ib] requesting half a year of Dow Jones headlines for %d holdings%n", conIdsToRead.size());
+        System.out.printf("[ib] requesting half a year of Dow Jones headlines for %d stocks%n", conIdsToRead.size());
         for (int round = 1; round <= MOST_NEWS_ROUNDS && paging.hasStocksToRead(); round++) {
             Map<Integer, LocalDateTime> nextPages = paging.nextPages();
             gateway.requestNewsHeadlines(nextPages);
@@ -269,8 +289,8 @@ public class TwsReader {
         Map<Integer, List<AnalystPriceTarget>> targetsByConId =
                 priceTargetsIn(paging.headlinesByConId(), companyNameByConId);
         int targetCount = targetsByConId.values().stream().mapToInt(List::size).sum();
-        System.out.printf("[ib] analysts' price targets of the holdings: %d in the Dow Jones headlines of %d of %d "
-                + "holdings%n", targetCount, targetsByConId.size(), conIdsToRead.size());
+        System.out.printf("[ib] analysts' price targets: %d in the Dow Jones headlines of %d of %d stocks%n",
+                targetCount, targetsByConId.size(), conIdsToRead.size());
         return targetsByConId;
     }
 

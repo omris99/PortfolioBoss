@@ -103,6 +103,19 @@ export async function analyzeListedStock(listedStockId: number): Promise<Analysi
 }
 
 /**
+ * The star on a stock of the Recommendations lists (session 5): it is followed from now on, with its price now. 409 for a
+ * stock followed already, 404 for one no longer in any download. Nothing is bought.
+ */
+export function followStock(listedStockId: number): Promise<void> {
+  return sendJson('POST', '/api/followed-stocks', { listedStockId });
+}
+
+/** The star pressed again: the stock is no longer followed, and its star's date and price are forgotten. */
+export function stopFollowingStock(followedStockId: number): Promise<void> {
+  return sendJson('DELETE', `/api/followed-stocks/${followedStockId}`);
+}
+
+/**
  * Sync now: reads TWS again — everything ./run.sh reads at startup: the portfolio, the scan when one is due, the
  * holdings' contract details and Dow Jones targets, the closes, and Finnhub for the holdings in dollars — and stores
  * it, without restarting the app. TWS must be open. Refused with 503 when TWS can't be read, and with 409 while another
