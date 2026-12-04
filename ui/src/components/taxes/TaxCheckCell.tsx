@@ -38,7 +38,8 @@ function keepFromTheDayRow(event: SyntheticEvent) {
 
 /**
  * The Check column of one of the account's settlement days — Portfolio's only: what the broker recorded, and the
- * controls to check it off. A day is waiting or confirmed (decision 7):
+ * controls to check it off, at the column's right, so that the last one ends under the month's "Confirm the whole
+ * month". A day is waiting or confirmed (decision 7):
  * - calculated, waiting: Confirm (the amount PortfolioBoss calculated, as the broker recorded it) and the pencil;
  * - confirmed: a quiet ✓ — when and the note in its hint — and the pencil;
  * - waiting for a rate: the clock, why in its hint;
@@ -104,7 +105,7 @@ export function TaxCheckCell({
     }
   };
   return (
-    <span onClick={keepFromTheDayRow} onKeyDown={keepFromTheDayRow} className="flex items-center gap-2">
+    <span onClick={keepFromTheDayRow} onKeyDown={keepFromTheDayRow} className="flex items-center justify-end gap-2">
       {cellContent()}
     </span>
   );

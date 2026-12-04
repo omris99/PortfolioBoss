@@ -5,6 +5,12 @@ import { ConfirmWholeMonthButton } from './ConfirmWholeMonthButton';
 import { monthHeadingText, monthName } from './taxTexts';
 import { checkingOffCountsOf, settlementDaysToConfirmAsCalculated, type MonthWithItsSettlementDays } from './taxYears';
 
+/**
+ * How far the Check column keeps its content from the card's right edge: as far as the month's heading row (its `px-5`),
+ * so that a day's last button ends right under "Confirm the whole month".
+ */
+export const CHECK_COLUMN_RIGHT_PADDING_CLASS = 'pr-5';
+
 /** On Portfolio, at the heading's right: "2 days to confirm" and the button, or a quiet "Checked off". */
 function MonthCheckingOff({
   month,
@@ -42,7 +48,7 @@ function MonthCheckingOff({
 
 /**
  * A month's heading row in the year's one table: "June 2026 · tax ₪1,279.40 → paid", on the page's grey; on Portfolio its
- * checking off at the right.
+ * checking off at the right, over the Check column ({@link CHECK_COLUMN_RIGHT_PADDING_CLASS}).
  */
 export function MonthHeadingRow({
   month,

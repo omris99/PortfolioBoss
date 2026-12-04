@@ -11,6 +11,12 @@
  */
 const role = (name) => `var(--color-${name})`;
 
+/**
+ * The content column at its narrowest, and so the narrowest the page ever lays out: in a narrower window the page keeps
+ * this width and the window scrolls sideways, rather than squeezing words into each other (the user's call, 2026-12-04).
+ */
+const NARROWEST_CONTENT_WIDTH = '1200px';
+
 export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
@@ -86,7 +92,11 @@ export default {
       // The content column (round 6): 1200px up to a 1500px screen, then 80% of the screen, up to 1536px — a 1920px
       // screen gives the tables the room instead of 360px of empty page on each side.
       maxWidth: {
-        content: 'clamp(1200px, 80vw, 1536px)',
+        content: `clamp(${NARROWEST_CONTENT_WIDTH}, 80vw, 1536px)`,
+      },
+      // The whole page — top bar, content, footer — never narrower than the content column at its narrowest.
+      minWidth: {
+        page: NARROWEST_CONTENT_WIDTH,
       },
       // The top bar's height, as a spacing step: `h-topbar` for the bar, `top-topbar` for the drawer that starts under it.
       spacing: {

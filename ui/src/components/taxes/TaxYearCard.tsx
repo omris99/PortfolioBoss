@@ -60,7 +60,10 @@ function taxOfTheYearExplanation(taxYear: TaxYear, tab: InvestorTab): string {
     : `25% of the year’s net taxable gain, ${taxableGain}, from the trades entered for ${tab.name}. In shekels: it doesn’t touch ${tab.name}’s cash.`;
 }
 
-/** Portfolio only: "3 of 5 days confirmed", with "1 to type in" under it, and a quiet ✓ once every day is. */
+/**
+ * Portfolio only: "3 of 5 days confirmed" ("1 of 1 day confirmed"), with "1 to type in" under it, and a quiet ✓ once
+ * every day is.
+ */
 function CheckingOff({ taxYear }: { taxYear: TaxYear }) {
   const { confirmedDays, daysNeedingAConfirmation, daysToTypeIn } = checkingOffCountsOf(taxYear.settlementDays);
   if (daysNeedingAConfirmation === 0) return <p>Nothing to confirm</p>;
@@ -69,7 +72,7 @@ function CheckingOff({ taxYear }: { taxYear: TaxYear }) {
     <>
       <p className="flex items-center gap-1.5">
         {isEveryDayConfirmed && <Check size={16} className="text-muted" />}
-        {confirmedDays} of {daysNeedingAConfirmation} days confirmed
+        {confirmedDays} of {formatDayCount(daysNeedingAConfirmation)} confirmed
       </p>
       {daysToTypeIn > 0 && <p className="text-caption text-muted">{daysToTypeIn} to type in</p>}
     </>

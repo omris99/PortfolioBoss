@@ -1,7 +1,7 @@
 import { Fragment } from 'react';
 import { CARD_CLASS, TABLE_CLASS } from '../../lib/styles';
 import type { SettlementDay, TaxYear } from '../../types/taxes';
-import { MonthHeadingRow } from './MonthHeadingRow';
+import { CHECK_COLUMN_RIGHT_PADDING_CLASS, MonthHeadingRow } from './MonthHeadingRow';
 import { SettlementDayRows } from './SettlementDayRows';
 import { monthsNewestFirst } from './taxYears';
 
@@ -59,7 +59,9 @@ export function SettlementDaysTable({
             <th className={`${HEADER_CELL_CLASS} text-left`}>Sales</th>
             <th className={`${HEADER_CELL_CLASS} text-right`}>Taxable gain</th>
             <th className={`${HEADER_CELL_CLASS} text-right`}>Entry</th>
-            {isPortfolioTab && <th className={`${HEADER_CELL_CLASS} text-left`}>Check</th>}
+            {isPortfolioTab && (
+              <th className={`${HEADER_CELL_CLASS} ${CHECK_COLUMN_RIGHT_PADDING_CLASS} text-right`}>Check</th>
+            )}
           </tr>
         </thead>
         <tbody>

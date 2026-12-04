@@ -5,10 +5,11 @@ import {
   formatExchangeRate,
   formatQuantity,
   formatShekels,
+  formatSignedAmountInItsCurrency,
   formatSignedShekels,
   profitLossColorClass,
 } from '../../lib/format';
-import { INNER_TABLE_CLASS, INNER_TABLE_FRAME_CLASS } from '../../lib/styles';
+import { INNER_TABLE_CLASS } from '../../lib/styles';
 import type { Sale, SharesSoldFromOneBuy } from '../../types/taxes';
 import { HelpOnHover } from '../HelpOnHover';
 import { Hint } from '../Hint';
@@ -51,8 +52,8 @@ const HEADER_CELL_CLASS = 'h-9 whitespace-nowrap border-b bg-subtle px-2 text-la
 const CELL_CLASS = 'h-10 whitespace-nowrap px-2 tabular-nums first:pl-3 last:pr-3';
 
 const RULE_TEXT =
-  'Each buy is calculated two ways, in dollars and in shekels, and the result closer to zero counts. A gain one way ' +
-  'and a loss the other counts as 0.';
+  'Each buy is calculated two ways, the dollar way and the shekel way, and the result closer to zero counts. A gain ' +
+  'one way and a loss the other counts as 0.';
 
 /** A figure in shekels with its amount in the trade's currency and the rate in its hint: "$4,205.00 at 3.750". */
 function ShekelsWithTheirRate({
@@ -76,10 +77,30 @@ function ShekelsWithTheirRate({
 }
 
 /**
- * The two ways of one row and what counts (CAPITAL_GAINS_TAX_TODO.md, decision 11): the way that counts in its tone at
- * 600, the other muted; bought and sold at one rate, the two ways are one result. Nothing on a sale not calculated.
+ * The dollar way's hint: the gain in the trade's currency times the sale's rate — "+$6,695.20 × 3.042 (the sale’s
+ * rate)".
  */
-function TwoWaysAndWhatCounts({ sharesSold }: { sharesSold: SharesSoldFromOneBuy }) {
+function dollarWayText(sharesSold: SharesSoldFromOneBuy, currency: string): string {
+  const gainInItsCurrency = formatSignedAmountInItsCurrency(sharesSold.proceeds - sharesSold.cost, currency);
+  return `${gainInItsCurrency} × ${formatExchangeRate(sharesSold.saleRate)} (the sale’s rate)`;
+}
+
+/**
+ * The shekel way's hint: Sold for, at the sale's rate, less Cost, at the buy's — "₪28,142.15 − ₪7,892.93 (sold for −
+ * cost)".
+ */
+function shekelWayText(sharesSold: SharesSoldFromOneBuy): string {
+  const soldFor = formatShekels(inShekels(sharesSold.proceeds, sharesSold.saleRate));
+  const cost = formatShekels(inShekels(sharesSold.cost, sharesSold.buyRate));
+  return `${soldFor} − ${cost} (sold for − cost)`;
+}
+
+/**
+ * The two ways of one row and what counts (CAPITAL_GAINS_TAX_TODO.md, decision 11): the way that counts in its tone at
+ * 600, the other muted, each with its calculation in its hint; bought and sold at one rate, the two ways are one result.
+ * Nothing on a sale not calculated.
+ */
+function TwoWaysAndWhatCounts({ sharesSold, currency }: { sharesSold: SharesSoldFromOneBuy; currency: string }) {
   const { buyRate, saleRate, gainInDollarsAtTheSaleRate, gainInShekels, taxableGain } = sharesSold;
   if (taxableGain === null || gainInDollarsAtTheSaleRate === null || gainInShekels === null) {
     return (
@@ -107,10 +128,14 @@ function TwoWaysAndWhatCounts({ sharesSold }: { sharesSold: SharesSoldFromOneBuy
   return (
     <>
       <td className={`${CELL_CLASS} text-right ${doesTheDollarWayCount ? countedClass : 'text-muted'}`}>
-        {formatSignedShekels(gainInDollarsAtTheSaleRate)}
+        <Hint text={dollarWayText(sharesSold, currency)} align="end">
+          {formatSignedShekels(gainInDollarsAtTheSaleRate)}
+        </Hint>
       </td>
       <td className={`${CELL_CLASS} text-right ${doesTheShekelWayCount ? countedClass : 'text-muted'}`}>
-        {formatSignedShekels(gainInShekels)}
+        <Hint text={shekelWayText(sharesSold)} align="end">
+          {formatSignedShekels(gainInShekels)}
+        </Hint>
       </td>
       {counts}
     </>
@@ -154,7 +179,7 @@ function SharesSoldTableRow({ row, partCount }: { row: SharesSoldRow; partCount:
           partText={partText}
         />
       </td>
-      <TwoWaysAndWhatCounts sharesSold={sharesSold} />
+      <TwoWaysAndWhatCounts sharesSold={sharesSold} currency={part.currency} />
     </tr>
   );
 }
@@ -163,41 +188,38 @@ function SharesSoldTableRow({ row, partCount }: { row: SharesSoldRow; partCount:
  * A stock's sale of a day opened into the buys it took from, first in first out: a row for each part IB reported and
  * each buy it took from — the buy's date once for its run of rows, the shares telling the parts apart, each part's price
  * in the hint of Sold for. Cost and Sold for in shekels, at the buy's and the sale's settlement days' rates; then the two
- * ways of the taxable gain and what counts.
+ * ways of the taxable gain and what counts. No frame of its own — the opened day is one frame —: as wide as the day's
+ * box, under a hairline above its head.
  */
 export function SharesSoldFromEachBuyTable({ stockSales }: { stockSales: StockSalesOfTheDay }) {
   const rows = sharesSoldRowsOf(stockSales);
   return (
-    <div className="px-3 pb-3">
-      <div className={INNER_TABLE_FRAME_CLASS}>
-        <table className={INNER_TABLE_CLASS}>
-          <thead>
-            <tr>
-              <th className={`${HEADER_CELL_CLASS} text-left`}>Bought</th>
-              <th className={`${HEADER_CELL_CLASS} text-right`}>Shares</th>
-              <th className={`${HEADER_CELL_CLASS} text-right`}>Cost</th>
-              <th className={`${HEADER_CELL_CLASS} text-right`}>Sold for</th>
-              <th className={`${HEADER_CELL_CLASS} text-right`}>In dollars</th>
-              <th className={`${HEADER_CELL_CLASS} text-right`}>In shekels</th>
-              <th className={`${HEADER_CELL_CLASS} text-right`}>
-                <span className="inline-flex items-center gap-1">
-                  Counts
-                  <HelpOnHover label="Which result counts">{RULE_TEXT}</HelpOnHover>
-                </span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <SharesSoldTableRow
-                key={`${row.part.tradeId}-${row.sharesSold.buyTradeId}`}
-                row={row}
-                partCount={stockSales.parts.length}
-              />
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <table className={`${INNER_TABLE_CLASS} border-t`}>
+      <thead>
+        <tr>
+          <th className={`${HEADER_CELL_CLASS} text-left`}>Bought</th>
+          <th className={`${HEADER_CELL_CLASS} text-right`}>Shares</th>
+          <th className={`${HEADER_CELL_CLASS} text-right`}>Cost</th>
+          <th className={`${HEADER_CELL_CLASS} text-right`}>Sold for</th>
+          <th className={`${HEADER_CELL_CLASS} text-right`}>Dollar way</th>
+          <th className={`${HEADER_CELL_CLASS} text-right`}>Shekel way</th>
+          <th className={`${HEADER_CELL_CLASS} text-right`}>
+            <span className="inline-flex items-center gap-1">
+              Counts
+              <HelpOnHover label="Which result counts">{RULE_TEXT}</HelpOnHover>
+            </span>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <SharesSoldTableRow
+            key={`${row.part.tradeId}-${row.sharesSold.buyTradeId}`}
+            row={row}
+            partCount={stockSales.parts.length}
+          />
+        ))}
+      </tbody>
+    </table>
   );
 }

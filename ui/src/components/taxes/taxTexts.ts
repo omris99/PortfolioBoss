@@ -31,11 +31,20 @@ function netEntryOfTheMonthText(entriesOfTheMonth: number): string | null {
     : `shield ${formatShekels(-entriesOfTheMonth)}`;
 }
 
-/** How an ended month settled: "→ paid", "→ refunded ₪750.00" (an amount only when it isn't the entry's), "→ carried". */
+/**
+ * How an ended month settled: "→ paid", "→ refunded ₪750.00" (an amount only when it isn't the entry's), "→ carried".
+ * A tax paid only in part was partly covered by the shield carried from earlier months, which says how much: "− shield
+ * ₪629.40 → paid ₪5,114.97".
+ */
 function settlementOfAnEndedMonthText(monthlySettlement: MonthlySettlement): string {
   const { entriesOfTheMonth, settlementAmount } = monthlySettlement;
   if (settlementAmount > 0) {
-    return isSameAmount(settlementAmount, entriesOfTheMonth) ? '→ paid' : `→ paid ${formatShekels(settlementAmount)}`;
+    if (isSameAmount(settlementAmount, entriesOfTheMonth)) return '→ paid';
+    if (settlementAmount < entriesOfTheMonth) {
+      const shieldUsed = entriesOfTheMonth - settlementAmount;
+      return `− shield ${formatShekels(shieldUsed)} → paid ${formatShekels(settlementAmount)}`;
+    }
+    return `→ paid ${formatShekels(settlementAmount)}`;
   }
   if (settlementAmount < 0) {
     return isSameAmount(settlementAmount, entriesOfTheMonth)
@@ -47,8 +56,9 @@ function settlementOfAnEndedMonthText(monthlySettlement: MonthlySettlement): str
 }
 
 /**
- * What a month's heading says after its name: "tax ₪1,279.40 → paid", "shield ₪849.38 → refunded", "tax ₪34.98 · not
- * settled yet", "nothing to settle". A confirmed day counts as the broker recorded it — the API's months are so.
+ * What a month's heading says after its name: "tax ₪1,279.40 → paid", "tax ₪5,744.37 − shield ₪629.40 → paid
+ * ₪5,114.97", "shield ₪849.38 → refunded", "tax ₪34.98 · not settled yet", "nothing to settle". A confirmed day counts
+ * as the broker recorded it — the API's months are so.
  */
 export function monthHeadingText(monthlySettlement: MonthlySettlement): string {
   const netEntry = netEntryOfTheMonthText(monthlySettlement.entriesOfTheMonth);

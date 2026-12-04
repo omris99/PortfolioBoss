@@ -81,6 +81,11 @@ export function formatAmountInItsCurrency(amount: number, currency: string): str
   return currency === ACCOUNT_CURRENCY ? formatDollars(amount) : `${formatMoney(amount)} ${currency}`;
 }
 
+/** The same, always with its sign, and none for 0: "+$6,695.20", "−$820.60", "+2,500.00 HKD". */
+export function formatSignedAmountInItsCurrency(amount: number, currency: string): string {
+  return `${amount > 0 ? '+' : ''}${formatAmountInItsCurrency(amount, currency)}`;
+}
+
 /** A Bank of Israel rate, with its 3 decimals: "3.050". */
 export function formatExchangeRate(rate: number | null): string {
   return rate === null ? EMPTY_VALUE : rate.toFixed(3);

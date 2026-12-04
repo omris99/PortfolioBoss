@@ -227,5 +227,5 @@ ui/src/
 └── types/                 # the API's JSON, mirrored
 ```
 
-Built with Maven (`pom.xml`); `./run.sh` wraps `mvn spring-boot:run`. [CLAUDE.md](CLAUDE.md) has the architecture in
-detail.
+Built with Maven (`pom.xml`); `./run.sh` wraps `mvn spring-boot:run`. [CLAUDE.md](CLAUDE.md) has the rules and
+the architecture in brief, and [docs/](docs/) the architecture in detail.

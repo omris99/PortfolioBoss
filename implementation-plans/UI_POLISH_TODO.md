@@ -236,12 +236,30 @@ of the sector ring only lights its legend row** — the bubble shows on the row 
 - **Investors** (I1–I3): "account owner" as words after the name (12px muted), no "USD" on any row, ’ not '.
 - **Forms** (M2, M3, CD4, CD5): the note's placeholder "Why?"; helper lines 12/16 faint; a disabled primary on `subtle`
   with faint text; the Delete block's frame in `border`, only its button red.
-- **Taxes** (X1, X2, X4): the Check column aligned right under the month's controls; an opened day in one frame, the
-  buys' table with only a hairline above its head; "1 of 1 day confirmed".
-- **Overview** (O4): the Weights card 5fr : 7fr, the ring (168px) centered above its legend. (O3, the "?" after its
+- **Taxes** (X1, X2, X4; built 2026-12-04, browser check open): the Check column aligned right under the month's
+  controls — its heading and each day's last control end where "Confirm the whole month" ends, the column 20px from the
+  card's edge like the month row (`CHECK_COLUMN_RIGHT_PADDING_CLASS`; measured: all three at the same pixel); an opened
+  day in one frame, the buys' table as wide as the day's white box with only a hairline above its grey head (the shared
+  inner-table frame untouched elsewhere); "1 of 1 day confirmed" (`formatDayCount`). His two questions on 2026-12-04,
+  answered by two changes (built, browser check open): "In dollars" showed shekels — the buys' table's heads are now
+  "Dollar way" / "Shekel way", each figure with its calculation in its hint ("+$6,695.20 × 3.042 (the sale’s rate)",
+  "₪28,142.15 − ₪7,892.93 (sold for − cost)"), and the "?" of Counts names the two ways; "tax ₪5,744.37 → paid
+  ₪5,114.97" didn't say why — a month paid in part now says the shield it used: "tax ₪5,744.37 − shield ₪629.40 → paid
+  ₪5,114.97" (`settlementOfAnEndedMonthText`). docs/architecture/tax.md still names the old heads.
+- **Overview** (O4; built 2026-12-04, browser check open): the Weights card 5fr : 7fr, the ring (168px) centered above
+  its legend, 20px between, the legend as wide as the half; the first load's grey ring alike. (O3, the "?" after its
   title, was done in stage ה, and so was R4.)
 - **Small** (A1, E3, K1, T5): the averaging cash card's shadow only while it sticks; Sync now back to its rest look after
   failing; the Columns menu focuses its first item, no ring on the popover; every "Loading..." is "Loading…".
+  Looked at on the demo 2026-12-04: T5 was already so (no "..." left); E3 already so — after failing, the button is grey
+  only while the pointer stays on it (its hover), so not built; A1 not built (his call: "it looks good this way"); K1
+  built: opened with the mouse, Radix focuses the menu itself and the app's focus ring replaced its shadow — the menu
+  keeps `shadow-raised` when focused; with the keyboard the first item ("Sector") is focused, as before.
+- **The narrowest page** (his ask, 2026-12-04, built): a narrower window squeezed the top bar's words into each other
+  (seen at ~670px). The page — top bar, content, footer — never lays out narrower than the content column at its
+  narrowest, 1200px (`min-w-page`, one `NARROWEST_CONTENT_WIDTH` in tailwind.config.js with `max-w-content`'s clamp); a
+  narrower window scrolls sideways. Checked every page at 1200, 1000 and 700: nothing squeezes. Left at 1200: the Closed
+  table scrolls inside its card (1244 > 1134, the Closed items) and one Recommendations table by 3px (1137 > 1134).
 
 ## After the polish
 

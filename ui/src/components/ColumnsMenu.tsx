@@ -127,10 +127,14 @@ export function ColumnsMenu({
         <ChevronDown size={14} />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
+        {/*
+          Opened with the mouse, Radix focuses the menu itself (with the keyboard, its first item): it keeps its own
+          shadow then, not the focus ring that would frame the whole menu (K1). Its items keep their ring.
+        */}
         <DropdownMenu.Content
           align="end"
           sideOffset={6}
-          className="popover-motion z-30 w-[220px] rounded-md border bg-surface-raised py-1 shadow-raised"
+          className="popover-motion z-30 w-[220px] rounded-md border bg-surface-raised py-1 shadow-raised focus-visible:shadow-raised"
         >
           <GroupLabel>Shown by default</GroupLabel>
           {columns.filter((column) => column.isShownByDefault).map(itemOf)}

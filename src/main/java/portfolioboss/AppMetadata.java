@@ -9,7 +9,7 @@ import java.time.format.DateTimeFormatter;
  */
 public final class AppMetadata {
 
-    public static final String VERSION = "0.46.0";
+    public static final String VERSION = "0.46.1";
     public static final String APP_NAME = "PortfolioBoss";
 
     private static final String STARTUP_TIME = LocalDateTime.now().format(DateTimeFormatter.ofPattern("ddMMyyyyHHmm"));
@@ -30,6 +30,16 @@ public final class AppMetadata {
 
 /*
  * Changelog:
+ * VERSION 0.46.1: [Weights and Taxes tidied, the page's narrowest width]
+ * Weights card: its halves 5 : 7, and the sector ring centred over its legend instead of beside it, so the legend's names and figures have the half's whole width.
+ * Taxes, Check column: its heading and each day's controls at the column's right, so a day's last button ends right under the month's "Confirm the whole month".
+ * Taxes, an opened day: one frame — the buys' table no longer has a border and inset of its own, only a hairline above its head, as wide as the day's box.
+ * Taxes, the buys' table: "In dollars" / "In shekels" renamed "Dollar way" / "Shekel way" (both are in shekels), each figure's hint showing its calculation.
+ * Taxes, a month's heading: a tax paid only in part names the shield from earlier months that covered the rest ("tax X − shield Y → paid Z"), not "→ paid Z" alone.
+ * Taxes, the year's card: "1 of 1 day confirmed", not "1 of 1 days confirmed".
+ * Columns menu: opened with the mouse, it keeps its own shadow instead of a focus ring framing the whole menu; its items keep their ring.
+ * The page is never narrower than 1200px (min-w-page): a narrower window scrolls sideways instead of squeezing words into each other.
+ *
  * VERSION 0.46.0: [Following: stocks followed with a star]
  * Star added on the Recommendations page: in a list's row, beside a recommendation and in the drawer's header it follows the stock; a full star asks before it stops following it.
  * FollowedStockController added: POST /api/followed-stocks with the listed stock's id (201, 404, 409) and DELETE /api/followed-stocks/{id}, writing only PortfolioBoss's own table.

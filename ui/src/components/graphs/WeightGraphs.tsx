@@ -36,8 +36,11 @@ function NothingToWeigh({ tab }: { tab: InvestmentsAndCash }) {
 const CARD_TITLE = 'Weights';
 /** The card's title row, with the tabs beside the title. */
 const HEADING_ROW_CLASS = 'flex items-center gap-4 border-b px-5 pb-3 pt-4';
-/** The two halves side by side, each as tall as the other, with a line between them. */
-const HALVES_CLASS = 'grid grid-cols-2 items-stretch divide-x';
+/**
+ * The two halves side by side, 5 : 7 — the ring over its legend in the narrower one, the holdings' bars in the wider —,
+ * each as tall as the other, with a line between them.
+ */
+const HALVES_CLASS = 'grid grid-cols-[5fr_7fr] items-stretch divide-x';
 
 /** The two graphs as the card's two halves. */
 function SectorAndHoldingHalves({ tab, portfolioWeights }: { tab: InvestmentsAndCash; portfolioWeights: PortfolioWeights }) {

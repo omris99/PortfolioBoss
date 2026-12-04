@@ -5,6 +5,7 @@ import { tableRowClass } from '../../lib/styles';
 import type { SettlementDay } from '../../types/taxes';
 import { Hint, RowReachedAsAWhole } from '../Hint';
 import { DaySales } from './DaySales';
+import { CHECK_COLUMN_RIGHT_PADDING_CLASS } from './MonthHeadingRow';
 import { salesCellText } from './stockSalesOfTheDay';
 import { TaxCheckCell } from './TaxCheckCell';
 import {
@@ -137,7 +138,7 @@ export function SettlementDayRows({
           <EntryCell settlementDay={settlementDay} isPortfolioTab={isPortfolioTab} />
         </td>
         {isPortfolioTab && (
-          <td className={DAY_CELL_CLASS}>
+          <td className={`${DAY_CELL_CLASS} ${CHECK_COLUMN_RIGHT_PADDING_CLASS}`}>
             <TaxCheckCell
               settlementDay={settlementDay}
               isConfirming={isConfirming}

@@ -80,7 +80,8 @@ function Footer() {
 /**
  * The frame of every page: the top bar, an error banner when the API can't be reached or Sync now failed, the page
  * itself (`children`) in the centred column, and the footer. When the first data comes the column fades in once, over
- * the skeleton it replaces (round 6's Motion); moving from page to page later doesn't fade.
+ * the skeleton it replaces (round 6's Motion); moving from page to page later doesn't fade. Never narrower than the
+ * column at its narrowest (`min-w-page`): in a narrower window the page scrolls sideways, nothing squeezes.
  *
  * @param portfolioSyncedAt the portfolio's `asOf`, as the API sends it, `null` before the first load
  */
@@ -108,7 +109,7 @@ export function AppShell({
   const isRetrying = loadStatus === 'loading';
   const syncProblemMessage = syncProblemMessageOf(syncNowState);
   return (
-    <div className="flex min-h-full flex-col">
+    <div className="flex min-h-full min-w-page flex-col">
       <TopBar
         account={account}
         syncedAt={portfolioSyncedAt}

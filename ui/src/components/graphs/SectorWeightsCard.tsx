@@ -159,11 +159,11 @@ function LegendRow({
 }
 
 const CARD_TITLE = 'By sector';
-/** The ring, and the legend beside it. */
-const RING_AND_LEGEND_CLASS = 'flex items-start gap-6';
+/** The ring centered at the top, and 20px under it the legend, as wide as the half. */
+const RING_AND_LEGEND_CLASS = 'flex flex-col items-center gap-5';
 
 /**
- * The money in stocks by sector — the tab's: an investor's own on their tab —: a ring, and beside it a legend naming every
+ * The money in stocks by sector — the tab's: an investor's own on their tab —: a ring, and under it a legend naming every
  * slice with its percent and value. Pointing at a slice or at its row highlights both; the row's hint says what it holds.
  */
 export function SectorWeightsCard({
@@ -185,7 +185,7 @@ export function SectorWeightsCard({
         <DonutChart slices={slices.map(donutSliceOf)} highlightedKey={highlightedKey} onHighlight={setHighlightedKey}>
           <RingCenter highlightedSlice={highlightedSlice} sectorCount={sectorWeights.length} />
         </DonutChart>
-        <ul className="min-w-0 flex-1">
+        <ul className="w-full">
           {slices.map((slice) => (
             <LegendRow
               key={slice.key}
@@ -203,13 +203,16 @@ export function SectorWeightsCard({
 /** How wide each of the legend's three grey lines is. */
 const SKELETON_LEGEND_WIDTHS = ['60%', '72%', '52%'];
 
-/** The same half during the first load (Portfolio's words): its title, the ring in grey and three grey legend lines. */
+/**
+ * The same half during the first load (Portfolio's words): its title, the ring in grey and under it three grey legend
+ * lines.
+ */
 export function SectorWeightsCardSkeleton() {
   return (
     <WeightsCard title={CARD_TITLE} caption={`Share of ${PORTFOLIO_STOCKS_NAME}`}>
       <div className={RING_AND_LEGEND_CLASS}>
         <DonutChartSkeleton />
-        <div className="flex min-w-0 flex-1 flex-col gap-[18px] pt-1">
+        <div className="flex w-full flex-col gap-[18px] pt-1">
           {SKELETON_LEGEND_WIDTHS.map((width) => (
             <SkeletonBar key={width} width={width} height={12} />
           ))}

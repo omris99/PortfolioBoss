@@ -90,7 +90,7 @@ latest version.
 - **Include:** new or changed classes, records and endpoints; API payload fields; UI components and
   behavior; `run.sh` / launcher / config behavior; bug fixes; changes to the printed output.
 - **Ignore:** import reorganizations, whitespace, renames with no effect, doc-only files (`CLAUDE.md`,
-  `README.md`, `TODO.md`), `.claude/` tooling, `package-lock.json`, and the changelog block itself.
+  `docs/`, `README.md`, `TODO.md`), `.claude/` tooling, `package-lock.json`, and the changelog block itself.
 
 ---
 
